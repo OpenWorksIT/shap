@@ -122,8 +122,9 @@ describe('in the books', () => {
     const cn = await me.post(`/api/documents/${mixed.id}/credit-note`);
     const draft = await me.get(`/api/documents/${cn.id}`);
     expect(draft.lines.map((l: { vatCode: string }) => l.vatCode)).toEqual(['standard', 'zero', 'export', 'exempt']);
-    // Take back only the exported switchgear.
-    await me.post(`/api/documents/${cn.id}`, { ...draft.doc, creditReason: 'Switchgear returned', lines: [draft.lines[2]] }, 'PUT');
+    // Take back only the exported switchgear, in the invoice's month (a credit note is dated today
+    // unless given a date: this test ran in November until December came).
+    await me.post(`/api/documents/${cn.id}`, { ...draft.doc, issueDate: '2026-11-20', creditReason: 'Switchgear returned', lines: [draft.lines[2]] }, 'PUT');
     await me.post(`/api/documents/${cn.id}/issue`);
     const f = await vat201(env.sql, '2026-11-01', '2026-11-30');
     expect(f).toMatchObject({ field1: 115_000, field2A: 0, field4: 15_000 });

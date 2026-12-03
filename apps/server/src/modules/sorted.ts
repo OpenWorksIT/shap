@@ -386,7 +386,8 @@ async function saveProblems(db: Db, linkId: string, problems: Problem[], health?
 
 /** What went wrong reaching Sorted, in words for the owner (what Sorted says in words isn't passed on). */
 function wordsFor(err: unknown): string {
-  if (!(err instanceof LinkError)) return 'Something went wrong bringing the books in from Sorted. It’s tried again by itself.';
+  if (!(err instanceof LinkError))
+    return 'The books didn’t come in from Sorted, for a reason Shap didn’t expect (it’s in the server’s log). Shap tries again by itself; if it keeps happening, tell OpenWorks through Feedback.';
   if (err.code === 'link_unknown' || err.status === 401) return 'The practice’s Sorted no longer knows this link: it was unlinked there. Ask the practice for a new link, then unlink here and paste it in.';
   if (err.code === 'link_used' || err.status === 410) return 'That link has been used, has expired or was unlinked: ask the practice for a new one (in Sorted: Books → Books settings → Link to Shap).';
   return err.message;

@@ -7,7 +7,7 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { addDays, SORTED_EVERY_HOURS, SORTED_WHAT_HAPPENS } from '@shap/shared';
+import { addDays, SORTED_EVERY_HOURS, SORTED_WHAT_HAPPENS, sortedFeesName } from '@shap/shared';
 import { today } from '../src/lib/books.js';
 import { bringSorted, sortedTick } from '../src/modules/sorted.js';
 import { vat201 } from '../src/modules/taxforms.js';
@@ -174,6 +174,8 @@ describe('a practice’s Sorted, linked', () => {
     expect(await balance('vat')).toBe(-(11_739 * 2 + 19_565 - 6_522));
     const [fees] = await env.sql<{ name: string; type: string; line: string }[]>`select name, type, statement_line as line from accounts where system_key = 'sorted_fees_psychology'`;
     expect(fees).toEqual({ name: 'Fees – psychology (Sorted)', type: 'income', line: 'revenue' });
+    // As a person would write the discipline, not as Sorted keys it.
+    expect([sortedFeesName('gp'), sortedFeesName('psychiatric_nursing'), sortedFeesName('')]).toEqual(['Fees – GP (Sorted)', 'Fees – psychiatric nursing (Sorted)', 'Fees (Sorted)']);
     expect((await env.sql`select statement_line from accounts where system_key = 'sorted_debtors'`)[0]!.statementLine).toBe('trade_receivables');
     // Each kind of money has a source of its own, for the bank statement's lines to come from.
     const sources = await env.sql<{ name: string }[]>`select name from payment_sources where name like '%in Sorted%' order by name`;
