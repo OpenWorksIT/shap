@@ -44,6 +44,14 @@ use, and the note under every such figure).
 | 33 Related parties | Key management compensation in total (33.7); transactions and balances | The directors (members, trustees…), their pay, their loans, distributions declared. |
 | 35 Transition | A first set under the standard explains the transition | A business that reported under another framework before: the accountant's. |
 
+**A linked Sorted (1.34, docs/SORTED.md).** A practice's patients' accounts come in from its Sorted:
+fees are revenue on the day Sorted issues the invoice (23; Sorted invoices a visit on its day), by
+discipline; the patients' accounts are receivables at the undiscounted amount, on the trade and
+other receivables line (11); what Sorted writes off is a bad debt (an expense), with its VAT. Money
+Sorted recorded waits in accounts of its own until the bank shows it: cash and EFTs on the cash line,
+card takings in other current assets until paid in. Whether any of that is cash (7.2) is, as for
+every account, the owner's and their accountant's judgement.
+
 ## South African law
 
 | | What's required | What Shap does |

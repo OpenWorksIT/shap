@@ -32,6 +32,7 @@ import { effectiveLock, freshTotals, getSettings, handVat, importedVat, today } 
 import { leaveOwedAt } from '../lib/leave.js';
 import { FULL_TAX_INVOICE_CENTS } from '../modules/documents.js';
 import { balanceSheet, trialBalance } from '../modules/reports.js';
+import { checkDays } from '../modules/sorted.js';
 import { vat201 } from '../modules/taxforms.js';
 
 export type AuditLevel = 'ok' | 'warn' | 'fail';
@@ -197,7 +198,7 @@ export async function auditBooks(db: Db, on = today(), o: { people?: boolean } =
       const f = await vat201(db, p.start, p.end);
       const [mv] = await db<{ t: number }[]>`
         select coalesce(sum(l.amount_cents), 0)::bigint as t from ledger_totals l join accounts a on a.id = l.account_id
-        where a.system_key = 'vat' and l.source in ('invoice', 'credit_note', 'cost', 'asset', 'disposal', 'write_off')
+        where a.system_key = 'vat' and l.source in ('invoice', 'credit_note', 'cost', 'asset', 'disposal', 'write_off', 'sorted')
           and l.date between ${p.start}::date and ${p.end}::date`;
       // The VAT account is a liability (credit negative): output VAT less input VAT is its movement, negated.
       if (-n(mv!.t) !== f.field20) off.push(`${p.start} to ${p.end} (VAT201 ${rand(f.field20)}, books ${rand(-n(mv!.t))})`);
@@ -241,6 +242,25 @@ export async function auditBooks(db: Db, on = today(), o: { people?: boolean } =
     if (owedThen.cents > 0) warn(`annual leave pay owed at ${lastEnded.end} comes to ${rand(owedThen.cents)} by the leave records, and isn’t in the books for that year end: the owner books it (Payroll → Leave)`);
   }
   if (leaveYears.length && !stale.length && !offBooks.length) ok(`Leave pay owed agrees with the leave records at each year end it was booked for (${leaveYears.length})`);
+
+  // ---------------------------------------------------------------- a linked Sorted
+  // The patients' side of a practice's books (modules/sorted.ts): the patients' accounts in the
+  // books are what came in from Sorted, and what came in for each day comes to Sorted's own
+  // totals for it. Only where a Sorted has been linked.
+  const [sortedLink] = await db<{ id: string; unlinked: boolean }[]>`select id, unlinked_at is not null as unlinked from sorted_links order by linked_at desc limit 1`;
+  if (sortedLink) {
+    section = 'From Sorted';
+    const [came] = await db<{ t: number }[]>`
+      select coalesce(sum(case when kind in ('invoice', 'opening') then total_cents else -total_cents end), 0)::bigint as t from sorted_entries where not held`;
+    const patients = await posted(['sorted_debtors']);
+    if (patients.app === n(came!.t)) ok(`the patients’ accounts agree with what came in from Sorted (${rand(patients.app)}${besides(patients.byHand, patients.brought)})`);
+    else fail(`the patients’ accounts (${rand(patients.app)}, not counting journals by hand) and what came in from Sorted (${rand(n(came!.t))}) differ by ${rand(patients.app - n(came!.t))}`);
+    const days = await checkDays(db, sortedLink.id);
+    if (!days.length) ok('what came in from Sorted comes to Sorted’s own totals for each day');
+    else fail(days[0]!.text.charAt(0).toLowerCase() + days[0]!.text.slice(1));
+    const [waiting] = await db<{ n: number }[]>`select count(*)::int as n from sorted_entries where held`;
+    if (n(waiting!.n) > 0) warn(`${n(waiting!.n)} of Sorted’s records are dated in a closed period and wait out of the books until it’s reopened (Accounts → From Sorted)`);
+  }
 
   // ---------------------------------------------------------------- agreed years
   section = 'Agreed years';

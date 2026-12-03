@@ -5,6 +5,16 @@ entries newer than the version you're running before you update.
 
 ## Unreleased (on develop, before the CPD audit)
 
+- **From Sorted.** For a practice that runs Sorted (OpenWorks' practice software), the patients'
+  side of its books comes in by itself. The owner pastes in the link the practice makes in Sorted
+  (Accounts → From Sorted) and chooses the day it starts from; Shap uses it once, and from then on
+  asks Sorted every six hours for each day's invoices, credit notes, payments and write-offs. They
+  post to the patients' accounts, fees by discipline, VAT (on Shap's VAT201), money accounts of
+  their own for each way money came in (until the bank statement shows it arrive: Transfer from
+  there), and what was written off; what was owed when the link started goes to suspense, to match
+  to where these books kept those debts. Each day is checked against Sorted's own totals, here and in
+  the books audit. Anything dated in a closed month waits until it's reopened. Never anything about
+  a patient. docs/SORTED.md.
 - **Leave, every kind of it.** Payroll → Leave: annual, sick and family responsibility leave in
   their BCEA cycles, maternity, parental, adoption and commissioning parental leave (the parents
   share four months and ten days since the Constitutional Court's Van Wyk order of 3 October 2025),

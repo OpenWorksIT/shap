@@ -97,6 +97,12 @@ The name is the shaka: thumb and pinky out, *shap, all good*.
   added afterwards. With inventory: stock at weighted average cost, supplier
   invoices (short supplied claimed back), returns and credit notes, stock takes with reasons, and
   each item's whole history. See [docs/SALES_AND_STOCK.md](docs/SALES_AND_STOCK.md).
+- **From Sorted** (for a practice that runs Sorted, OpenWorks' practice software). Paste in the link
+  the practice makes in its Sorted, and the patients' side of its books comes in by itself every
+  few hours: invoices and credit notes (fees by discipline, and their VAT, on the VAT201),
+  payments (in accounts of their own until the bank statement shows them arrive) and write-offs,
+  each day checked against Sorted's own totals. Never anything about a patient. See
+  [docs/SORTED.md](docs/SORTED.md).
 - **Annual financial statements** (optional). Drawn up from the books under the IFRS for SMEs
   Accounting Standard, compiled and signed by the accountant (in Shap or on paper), approved by
   the directors, and the year is closed: a close corporation's with its accounting officer's

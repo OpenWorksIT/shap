@@ -148,4 +148,5 @@ export const LEDGER_SOURCE_LABELS: Record<string, string> = {
   write_off: 'Written off (bad debt)',
   credit_note: 'Credit note',
   bill_payment: 'Bill paid',
+  sorted: 'From Sorted',
 };

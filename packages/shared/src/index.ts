@@ -32,3 +32,4 @@ export * from './pocket-share.js';
 export * from './link.js';
 export * from './engagement.js';
 export * from './bank-rules.js';
+export * from './sorted.js';
