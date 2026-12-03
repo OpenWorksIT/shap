@@ -54,13 +54,19 @@ export async function vat201(db: Db, start: string, end: string) {
     select coalesce(sum(bad_debt_vat(d.id, d.written_off_cents, d.vat_rate_bp, d.vat_cents, d.total_cents)), 0)::bigint as vat
     from documents d where d.kind = 'invoice' and d.status = 'issued' and d.written_off_vat_relief and d.vat_rate_bp > 0
       and d.written_off_on between ${start}::date and ${end}::date`;
+  // A linked practice's Sorted (modules/sorted.ts): its tax invoices and credit notes are
+  // standard-rated supplies, as the books post them (058_sorted.sql); held ones aren't in yet.
+  const [srt] = await db<{ incl: number; vat: number }[]>`
+    select coalesce(sum(case kind when 'credit_note' then -total_cents else total_cents end), 0)::bigint as incl,
+           coalesce(sum(case kind when 'credit_note' then -vat_cents else vat_cents end), 0)::bigint as vat
+    from sorted_entries where kind in ('invoice', 'credit_note') and not held and vat_rate_bp > 0 and date between ${start}::date and ${end}::date`;
   const f = {
-    field1: Number(out!.std),
+    field1: Number(out!.std) + Number(srt!.incl),
     field1A: Number(sold!.incl),
     field2: Number(out!.zero),
     field2A: Number(out!.exported),
     field3: Number(out!.exempt),
-    field4: Number(out!.stdVat),
+    field4: Number(out!.stdVat) + Number(srt!.vat),
     field4A: Number(sold!.vat),
     field14: Number(inp!.capital),
     field15: Number(inp!.other),

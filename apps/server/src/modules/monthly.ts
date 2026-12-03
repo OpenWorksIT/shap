@@ -23,6 +23,7 @@ import type { Mailer } from '../lib/mailer.js';
 import { parse } from '../lib/validate.js';
 import { dbScope } from '../db/routing.js';
 import { assertTaxDocument, createDocument, emailDocument, loadDocument, syncProjectStatus } from './documents.js';
+import { sortedTick } from './sorted.js';
 
 const ym = (iso: string) => iso.slice(0, 7);
 const nextMonth = (m: string) => ym(addMonths(`${m}-01`, 1));
@@ -315,6 +316,8 @@ export function startMonthlyTimer(ctx: Ctx, log: { info: (o: object, m: string) 
     void shareMarketRates(ctx, ctx.dbs.real, { warn: (o, m) => log.info(o, m) }).catch((err) => log.error({ err }, 'market rates failed'));
     // This Shap's anonymous usage note, when it changed or monthly (only if the owner agreed).
     void checkInUsage(ctx, ctx.dbs.real, { warn: (o, m) => log.info(o, m) }).catch((err) => log.error({ err }, 'usage note failed'));
+    // A linked practice's Sorted: its books brought in every few hours (modules/sorted.ts).
+    void sortedTick(ctx, { warn: (o, m) => log.info(o, m) }).catch((err) => log.error({ err }, 'Sorted books failed'));
   };
   const first = setTimeout(tick, 60_000);
   const every = setInterval(tick, 30 * 60_000);

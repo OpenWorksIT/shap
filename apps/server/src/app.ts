@@ -20,6 +20,7 @@ import { registerDuplicateRoutes } from './modules/duplicates.js';
 import { registerRecurringRoutes } from './modules/recurring.js';
 import { registerVatRoutes } from './modules/vat.js';
 import { registerPayrollRoutes } from './modules/payroll.js';
+import { registerLeaveRoutes } from './modules/leave.js';
 import { registerPartnerRoutes } from './modules/partners.js';
 import { registerFeedbackRoutes } from './modules/feedback.js';
 import { registerNoticeRoutes } from './modules/notice.js';
@@ -63,6 +64,7 @@ import { dbScope, DemoUnavailable, inClient, inDemo, routedDb } from './db/routi
 import { ClientDbs } from './lib/practice.js';
 import { CLIENT_COOKIE, registerPracticeRoutes, registerPracticeScope } from './modules/practice.js';
 import { registerLinkRoutes } from './modules/links.js';
+import { registerSortedRoutes } from './modules/sorted.js';
 import { registerWorkingPaperRoutes } from './modules/working-papers.js';
 import { registerStatementRoutes } from './modules/statements.js';
 import { registerCompanyFileRoutes } from './modules/company-file.js';
@@ -268,6 +270,7 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
   registerDemoRoutes(app, ctx);
   registerPracticeRoutes(app, ctx);
   registerLinkRoutes(app, ctx);
+  registerSortedRoutes(app, ctx);
   registerWorkingPaperRoutes(app, ctx);
   registerTestServerRoutes(app, ctx, bus);
   registerSettingsRoutes(app, ctx);
@@ -284,6 +287,7 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
   registerMonthlyRoutes(app, ctx);
   registerVatRoutes(app, ctx);
   registerPayrollRoutes(app, ctx);
+  registerLeaveRoutes(app, ctx);
   registerPartnerRoutes(app, ctx);
   registerFeedbackRoutes(app, ctx);
   registerNoticeRoutes(app, ctx);

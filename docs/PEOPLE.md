@@ -70,7 +70,8 @@ the sales to be seen): ticking one ticks the other.
 
 **Always the owner's**: the settings, the people who sign in and their profiles, the year end, tax
 estimates, setting the budgets, dividends and profit shares, sending, approving and reopening the financial
-statements, moving in from another package, backups and the system. Closing and reopening months
+statements, moving in from another package, linking a practice's Sorted (Accounts → From Sorted,
+docs/SORTED.md), backups and the system. Closing and reopening months
 and years is the owner's unless given (above). The audit log is the owner's
 and the accountant's.
 
