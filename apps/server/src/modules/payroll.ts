@@ -13,7 +13,7 @@
  *     SDL owed                             Cr SDL
  *     the bank (or wherever it's paid from) Cr net pay
  */
-import { addDays, addMonths, formatDate, SDL_THRESHOLD_CENTS, compact, sarsEmployerInput, employeeTaxDetailsInput, isSaId, birthDateFromId, employerProblems, certificateProblems, certificateNumber, easyfileText, latin1, type EasyfileEmployer, type EasyfileCertificate, keptNumber, uifSarsRefFor, payeRefProblem, taxNumberProblem, idNumberProblem, sdlRefFor, dividendInput, dividendTax, financialYear, microDividendTax, dwtDue, emp201Due, employeeInput, employeeLeaveProblem, payLine, payLineInput, payRunInput, sarsPaymentInput, taxYearEnd, type AgeBand, entity, paysOutProfit, payoutWord, dailyRateCents, daysWithin, monthEnd as endOfMonth, formatDays, LEAVE_KIND_INFO } from '@shap/shared';
+import { addDays, addMonths, formatDate, SDL_THRESHOLD_CENTS, compact, sarsEmployerInput, employeeTaxDetailsInput, isSaId, birthDateFromId, employerProblems, certificateProblems, certificateNumber, easyfileText, FROM_THE_EMPLOYER, latin1, type EasyfileEmployer, type EasyfileCertificate, keptNumber, uifSarsRefFor, payeRefProblem, taxNumberProblem, idNumberProblem, sdlRefFor, dividendInput, dividendTax, financialYear, microDividendTax, dwtDue, emp201Due, employeeInput, employeeLeaveProblem, payLine, payLineInput, payRunInput, sarsPaymentInput, taxYearEnd, type AgeBand, entity, paysOutProfit, payoutWord, dailyRateCents, daysWithin, monthEnd as endOfMonth, formatDays, LEAVE_KIND_INFO } from '@shap/shared';
 import PDFDocument from 'pdfkit';
 import { z } from 'zod';
 import { can, requireAccess, requireRole, userOrThrow } from '../auth.js';
@@ -366,7 +366,9 @@ export async function easyfileFor(db: Db, taxYear: number, kind: 'interim' | 'an
     // An interim certificate (08) for someone still employed at the end of August; a final one (02)
     // for the year, or for someone who left by then.
     const month: '08' | '02' = kind === 'annual' || (e.endDate && e.endDate <= r.to) ? '02' : '08';
-    return { employeeId: e.id, name: e.name, month, cert, problems: certificateProblems({ ...cert, number: '' }) };
+    // (What's the employer's to give is said once, with the employer's details: it's missing for
+    // every certificate only while it's missing there.)
+    return { employeeId: e.id, name: e.name, month, cert, problems: certificateProblems({ ...cert, number: '' }).filter((p) => !FROM_THE_EMPLOYER.test(p)) };
   });
   return { r, employer, employerProblems: employerProblems(employer), certificates };
 }

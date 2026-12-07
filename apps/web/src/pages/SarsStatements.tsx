@@ -85,7 +85,7 @@ export function SarsStatements() {
         <h3>SARS statements of account</h3>
         <p className="small">
           Type in the balance on your statement of account from eFiling (VAT, PAYE’s employer statement or income tax) and the last period on it. Shap shows what the books have for the same day beside it, and the
-          cash-flow forecast takes what’s owed from SARS’s figure, less what you’ve paid since, for {data.forecastMonths} months after the statement’s date.
+          cash-flow forecast takes what’s owed from SARS’s figure, less what you’ve paid since, for {data.forecastMonths === 6 ? 'six' : data.forecastMonths} months after the statement’s date.
         </p>
         <p className="xs muted">Shap reads nothing from SARS: check the figures against the statement itself. A difference is for you, or your accountant, to look into: Shap can’t tell which figure is right.</p>
         {may && (

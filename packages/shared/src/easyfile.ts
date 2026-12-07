@@ -175,8 +175,10 @@ export function employerProblems(e: EasyfileEmployer): string[] {
 /** What stops a certificate from being made, in words (empty when it can be). */
 export function certificateProblems(c: EasyfileCertificate): string[] {
   const out: string[] = [];
-  if (!easyText(c.surname, 120) || /\d/.test(c.surname)) out.push('Their surname (letters only)');
-  if (!easyText(c.firstNames, 90) || /\d/.test(c.firstNames)) out.push('Their first names (letters only)');
+  if (!easyText(c.surname, 120)) out.push('Their surname');
+  else if (/\d/.test(c.surname)) out.push('Their surname (letters only)');
+  if (!easyText(c.firstNames, 90)) out.push('Their first names');
+  else if (/\d/.test(c.firstNames)) out.push('Their first names (letters only)');
   if (c.idNumber && !isSaId(c.idNumber)) out.push('Their ID number doesn’t add up');
   if (!c.idNumber) {
     if (!c.passportNumber || compact(c.passportNumber).length < 6) out.push('An ID number, or a passport number (6 or more characters)');
@@ -194,8 +196,9 @@ export function certificateProblems(c: EasyfileCertificate): string[] {
   if (!easyText(c.residential.suburb, 33) && !easyText(c.residential.city, 21)) out.push('Their home suburb or town');
   if (!postalOk(c.residential.postalCode, c.residential.country ?? 'ZA')) out.push('Their home postal code (four digits)');
   if (!easyText(c.workAddress.street, 26) || (!easyText(c.workAddress.suburb, 33) && !easyText(c.workAddress.city, 21)) || !postalOk(c.workAddress.postalCode)) out.push('The work address (the business’s, from its details)');
-  if (!(c.bank.type >= 0 && c.bank.type <= 7)) out.push('How they’re paid (the account type, or not by EFT)');
-  if (c.bank.type !== 0 && c.bank.type !== 7) {
+  if (!(c.bank.type >= 0 && c.bank.type <= 7)) out.push('How they’re paid (the account type, or not into a bank account)');
+  // The account's details once it's one in South Africa (not cash or cheque, not abroad).
+  if (c.bank.type >= 1 && c.bank.type <= 6) {
     if (!/^\d{1,16}$/.test(String(c.bank.number ?? ''))) out.push('Their bank account number (digits)');
     if (!/^\d{6}$/.test(String(c.bank.branch ?? ''))) out.push('Their bank’s branch code (six digits)');
     if (!easyText(c.bank.holder, 49)) out.push('The account holder’s name');
@@ -205,6 +208,12 @@ export function certificateProblems(c: EasyfileCertificate): string[] {
   if (income <= 0) out.push('No pay in the period: no certificate is made');
   return out;
 }
+
+/**
+ * What a certificate lacks that's the employer's to give (the SIC7 code, the work address, a
+ * business number): said once, with the employer's details, not again for each employee.
+ */
+export const FROM_THE_EMPLOYER = /^(The SIC7 code|A business number to reach them|The work address)/;
 
 /** The file, as text (CR LF between records). Problems first: call it only when there are none. */
 export function easyfileText(e: EasyfileEmployer, certs: readonly EasyfileCertificate[]): string {

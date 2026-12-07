@@ -139,7 +139,10 @@ describe('the e@syFile file, made', () => {
     ]);
     expect(certificateProblems(certificate())).toEqual([]);
     const p = certificateProblems(certificate({ surname: '', taxNumber: undefined, bank: { type: 2, number: '12 34' } }));
-    expect(p).toContain('Their surname (letters only)');
+    expect(p).toContain('Their surname');
+    expect(certificateProblems(certificate({ surname: 'Mokoena 2' }))).toEqual(['Their surname (letters only)']);
+    // No account type yet: only that's asked, not the account's details.
+    expect(certificateProblems(certificate({ bank: { type: -1 } }))).toEqual(['How they’re paid (the account type, or not into a bank account)']);
     expect(p).toContain('Their income tax number (an IRP5 with PAYE needs one)');
     expect(p).toContain('Their bank account number (digits)');
     expect(p).toContain('Their bank’s branch code (six digits)');
@@ -198,7 +201,9 @@ describe('the e@syFile file, from the payroll', () => {
     // The phone and e-mail come from Settings when they aren't given for SARS.
     expect(e.easyfile.employer.join(' ')).not.toMatch(/phone|e-mail/);
     const t = e.easyfile.employees.find((x: { id: string }) => x.id === thandi.id);
-    expect(t.problems).toEqual(expect.arrayContaining(['Their surname (letters only)', 'Their home street (or farm name)', 'How they’re paid (the account type, or not by EFT)']));
+    expect(t.problems).toEqual(expect.arrayContaining(['Their surname', 'Their home street (or farm name)', 'How they’re paid (the account type, or not into a bank account)']));
+    // The employer's SIC7 code and address are said once, with the employer's details, not for each employee.
+    expect(t.problems.join(' ')).not.toMatch(/SIC7|work address|bank account number/);
     expect(t.problems.join(' ')).not.toMatch(/date of birth/); // from the ID number
     const s = e.easyfile.employees.find((x: { id: string }) => x.id === sipho.id);
     expect(s.problems).toEqual(expect.arrayContaining(['The country that issued their passport', 'Their date of birth']));
