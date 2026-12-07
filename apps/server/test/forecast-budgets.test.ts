@@ -106,7 +106,7 @@ describe('the 13-week cash-flow forecast', () => {
   it('says on screen that it’s an estimate, not advice', () => {
     const page = readFileSync(join(__dirname, '..', '..', 'web', 'src', 'pages', 'Forecast.tsx'), 'utf8');
     expect(page).toMatch(/An estimate from what’s in your books today/);
-    expect(page).toMatch(/nor are provisional or turnover tax, drawings, or card and loan repayments/);
+    expect(page).toMatch(/nor are provisional or turnover tax \(but what SARS’s statement shows owing\), drawings, or card and loan repayments/);
     expect(page).toMatch(/An aid to plan with, not advice/);
     expect(page).toMatch(/<p className="xs muted">\{FORECAST_NOTE\}<\/p>/);
   });

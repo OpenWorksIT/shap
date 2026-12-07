@@ -507,6 +507,23 @@ announced the season (only announced seasons are shown). A client on its own Sha
 isn't sent them). Returns due in the last few weeks show as "was due": Shap can't tell whether they were
 filed.
 
+### Marking a return as filed
+
+Whoever was given the client (or manages the clients) marks a return on the list as filed: the
+day it was filed (not after today), the reference SARS (or CIPC, or the Fund) gave, who filed it
+(their own name, or anyone's: it may be someone outside Shap) and a note. The list then shows it
+as filed, and a past one not marked shows "not marked as filed". Undo takes the mark off. Both are
+in the practice's audit log (`practice_filing`: filed, unfiled). It's the practice's own record,
+kept in the practice's database (`practice_filings`, one per client and return, by the return's
+key from `deadlinesFor`): Shap files nothing and can't see what SARS has, so the screen says to
+check eFiling. Only a return the list has for that client can be marked (worked out over a wider
+window, so one that has just left the list can still be). `PUT` and `DELETE
+/api/practice/clients/:id/filings/:key` (`practice.clients`, and the client given, or
+`practice.manage`).
+
+Filing returns straight to SARS from Shap Accountant is being considered, on hold until OpenWorks
+IT has a non-profit company (NPC) to run it (docs/GOALPOSTS.md).
+
 docs/SARS.md lists each rule and its source; they're checked with the standard SARS update
 (CPDAUDIT.md section 2).
 

@@ -3,6 +3,73 @@
 What changed in each version of Shap, newest first. Settings → Updates & backups shows the
 entries newer than the version you're running before you update.
 
+## Unreleased (on develop, before the CPD audit)
+
+- **From Sorted.** For a practice that runs Sorted (OpenWorks' practice software), the patients'
+  side of its books comes in by itself. The owner pastes in the link the practice makes in Sorted
+  (Accounts → From Sorted) and chooses the day it starts from; Shap uses it once, and from then on
+  asks Sorted every six hours for each day's invoices, credit notes, payments and write-offs. They
+  post to the patients' accounts, fees by discipline, VAT (on Shap's VAT201), money accounts of
+  their own for each way money came in (until the bank statement shows it arrive: Transfer from
+  there), and what was written off; what was owed when the link started goes to suspense, to match
+  to where these books kept those debts. Each day is checked against Sorted's own totals, here and in
+  the books audit. Anything dated in a closed month waits until it's reopened. Never anything about
+  a patient. docs/SORTED.md.
+- **Leave, every kind of it.** Payroll → Leave: annual, sick and family responsibility leave in
+  their BCEA cycles, maternity, parental, adoption and commissioning parental leave (the parents
+  share four months and ten days since the Constitutional Court's Van Wyk order of 3 October 2025),
+  and unpaid or other leave. Each person's balances are worked out from what's recorded and their
+  terms (the days they work in a week, and annual or family responsibility leave beyond the BCEA's
+  least, under Employees), with what to look at: annual leave owed more than six months after its
+  cycle, more sick leave than the cycle gives, sick leave of more than two days without a
+  certificate, leave owed to someone who has left. Someone already on payroll has their leave
+  records start today: give what they were owed then under Employees. Unpaid days come off the
+  month's draft pay run at a day's pay (the month's salary × 3 ÷ 13 ÷ the days worked in a week),
+  and someone leaving is paid the annual leave they're owed, taxed as an annual payment (IRP5 code
+  3605). The payslip shows the leave. Once a year has ended, the owner books the annual leave pay
+  owed at its end (IFRS for SMEs 28.6) against salaries; the books audit and the statements' checks
+  say when it's missing or the records have changed since. It isn't deductible until paid (s7B):
+  the tax pack and the statements' tax estimate add the year's increase back. Figures from the leave
+  records, for you and your accountant to check: Shap isn't a labour adviser. docs/LEAVE.md.
+- **The EMP501's certificates as a file for e@syFile.** Payroll → SARS → EMP501: once the details
+  SARS asks for are in (yours under "Your details for SARS": the contact person, the SIC7 code and
+  the street address; each employee's under Employees, "For their tax certificate": names, date of
+  birth for a passport, home address and how they're paid), "The e@syFile file" makes the
+  certificates (IRP5, or IT3(a) when no tax was taken off) in the layout e@syFile Employer imports
+  (SARS's PAYE Employer Reconciliation BRS, version 25), instead of typing each one in. Until then
+  it says what's missing. Each certificate keeps its number when the file is made again. You import
+  it into e@syFile, check it there and submit the EMP501: Shap files nothing. The download is in
+  the audit log. docs/SARS.md.
+- **SARS's statements of account beside the books.** Accounts → SARS statements: type in the
+  balance on a VAT, PAYE (EMPSA) or income tax statement from eFiling, its date and the last period
+  on it, and Shap shows what the books have for the same day and periods, and the difference, with
+  where to look (a return filed with other figures, interest or a penalty, a payment SARS hasn't
+  allocated). The cash-flow forecast then takes what's owed from SARS's figure, less what's been
+  paid since, for six months after the statement, instead of working out set-offs; income tax
+  owing on SARS's statement is in the forecast too. Typed in for now: reading eFiling's file waits
+  for samples of it. docs/SARS.md.
+- **Shap Accountant: returns marked as filed.** On the client list, mark a return as filed: the
+  day, SARS's (or CIPC's, or the Fund's) reference, who filed it and a note; undo takes it off.
+  Past returns not marked say so. The practice's own record, in its audit log: Shap files nothing.
+  docs/ACCOUNTANT.md.
+- **What 1.33's audit noted, put right:**
+  - The forecast's VAT: a refund that came in during the last period for an older one is taken
+    against the older period only, never against the last period's or this one's (it could
+    understate the VAT owed for an ended period); and when nothing has come in, the overdue debt is
+    as much as the refunds owed, and SARS has had the refund to pay (21 business days after its
+    VAT201 was due), the refund is taken as kept against the debt (TAA s191), and the forecast says
+    so (check your SARS statement).
+  - The forecast takes dividends tax owed in the books beyond your DTR01s (brought in when moving
+    in, or a journal) as going out now, as it does PAYE; and a worker's advance comes off other
+    amounts owed on the wages account only when it was paid since they came onto it.
+  - An asset made from a cost checks that the cost's own period is open (its VAT moves into box
+    14 on the register), and so does changing or deleting it.
+  - A cost type's change of kind is in the audit log, with what it moved between accounts (work in
+    progress into an expense, or back) by financial year.
+  - Moving a used payment account onto an account on another line of the statements is refused
+    (between two lines off cash, or from cash to a bank overdraft), as onto or off the cash line
+    was: change the account's line instead, after checking with your accountant.
+
 ## 1.33.0 (21 November 2026)
 
 - **A cash-flow forecast.** Accounts → Cash-flow forecast: the next 13 weeks of money in and out,

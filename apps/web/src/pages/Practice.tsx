@@ -26,7 +26,15 @@ interface Health {
   stale?: true;
   /** Nothing of its checks was read but what the returns are worked out from. */
   unread?: true;
-  deadlines: { key: string; label: string; due: string; past: boolean }[];
+  deadlines: Due[];
+}
+/** A return on the list, and whether the practice marked it as filed. */
+interface Due {
+  key: string;
+  label: string;
+  due: string;
+  past: boolean;
+  filed: { filedOn: string; reference: string; filedBy: string; note: string } | null;
 }
 interface PracticeClient {
   id: string;
@@ -394,15 +402,7 @@ export default function PracticePage() {
                         </p>
                       </>
                     )}
-                    {(next.length > 0 || past.length > 0) && (
-                      <p className="small">
-                        <strong>Some returns coming up:</strong>{' '}
-                        {[
-                          ...past.map((d) => `${d.label}, was due ${formatDate(d.due)} (Shap can’t tell whether it was filed)`),
-                          ...next.map((d) => `${d.label}, due ${formatDate(d.due)}${d.due === now ? ' (today)' : ''}`),
-                        ].join(' · ')}
-                      </p>
-                    )}
+                    {(next.length > 0 || past.length > 0) && <Returns client={c} list={[...past, ...next]} now={now} may={!c.archived && Boolean(level || manage || isOwner)} onChanged={() => void reload()} />}
                     <p className={h.stale ? 'xs warn-text' : 'xs muted'}>
                       {c.linked ? `Their Shap’s checks ran ${formatDate(dayOf(h.at))}, and are shown as their Shap sent them.` : `Shap’s checks ran ${formatDate(dayOf(h.at))}.`}
                       {h.stale ? ' Their Shap couldn’t be reached, or its answer read, since: this is from before.' : ''}
@@ -464,6 +464,108 @@ export default function PracticePage() {
 /** What the practice has recorded of its letters and the latest ended year's working papers: checks, not locks. */
 /** The sign-offs, latest first: the one whose books have moved since is said. */
 const SIGNOFF_ORDER = ['partner', 'reviewed', 'prepared'] as const;
+
+/**
+ * Some returns coming up for a client, and those due lately: each marked as filed (the day, the
+ * reference and who filed it) or not. The practice's own record: Shap files nothing.
+ */
+function Returns({ client, list, now, may, onChanged }: { client: PracticeClient; list: Due[]; now: string; may: boolean; onChanged: () => void }) {
+  const toast = useToast();
+  const [marking, setMarking] = useState<Due | null>(null);
+  const [busy, setBusy] = useState('');
+  const undo = async (d: Due) => {
+    setBusy(d.key);
+    try {
+      await api(`/api/practice/clients/${client.id}/filings/${d.key}`, { method: 'DELETE' });
+      toast('No longer marked as filed');
+      onChanged();
+    } catch (err) {
+      if (!(err instanceof ApiError)) console.error(err);
+      toast(err instanceof ApiError ? err.message : UNEXPECTED, 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <strong className="small">Some returns coming up</strong>
+      {list.map((d) => (
+        <div key={d.key} className="row wrap" style={{ gap: 8, alignItems: 'baseline' }}>
+          <span className="grow small">
+            {d.label}, {d.past ? 'was due' : 'due'} {formatDate(d.due)}
+            {d.due === now ? ' (today)' : ''}
+            {d.filed ? (
+              <span className="xs muted" data-private>
+                {' '}
+                · Filed {formatDate(d.filed.filedOn)}
+                {d.filed.reference ? `, reference ${d.filed.reference}` : ''}
+                {d.filed.filedBy ? `, by ${d.filed.filedBy}` : ''}
+                {d.filed.note ? ` (${d.filed.note})` : ''}
+              </span>
+            ) : (
+              d.past && <span className="xs warn-text"> · not marked as filed</span>
+            )}
+          </span>
+          {may &&
+            (d.filed ? (
+              <button type="button" className="btn small quiet" disabled={busy === d.key} onClick={() => void undo(d)}>
+                Undo
+              </button>
+            ) : (
+              <button type="button" className="btn small quiet" onClick={() => setMarking(d)}>
+                Mark filed
+              </button>
+            ))}
+        </div>
+      ))}
+      <p className="xs muted" style={{ margin: 0 }}>
+        Worked out from their settings; SARS can move a date. Marked as filed by your practice: Shap files nothing and can’t see what SARS has, so check eFiling.
+      </p>
+      {marking && <FiledDrawer client={client} due={marking} onClose={() => setMarking(null)} onSaved={() => (setMarking(null), onChanged())} />}
+    </div>
+  );
+}
+
+function FiledDrawer({ client, due, onClose, onSaved }: { client: PracticeClient; due: Due; onClose: () => void; onSaved: () => void }) {
+  const { user } = useAuthed();
+  const toast = useToast();
+  const [f, setF] = useState({ filedOn: todayIso(), reference: '', filedBy: user.name, note: '' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async (ev: FormEvent) => {
+    ev.preventDefault();
+    setBusy(true);
+    try {
+      await api(`/api/practice/clients/${client.id}/filings/${due.key}`, { method: 'PUT', body: f });
+      toast('Marked as filed');
+      onSaved();
+    } catch (err) {
+      if (!(err instanceof ApiError)) console.error(err);
+      setError(err instanceof ApiError ? err.message : UNEXPECTED);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Drawer title="Mark as filed" sub={due.label} onClose={onClose}>
+      <form className="stack" onSubmit={save}>
+        <p className="xs muted" data-private>
+          {client.name}, due {formatDate(due.due)}. Your practice’s own record of it, on this list.
+        </p>
+        <Field label="Filed on">{(p) => <input {...p} className="input" type="date" max={todayIso()} value={f.filedOn} onChange={(x) => setF({ ...f, filedOn: x.target.value })} required />}</Field>
+        <Field label="Reference (optional)" hint="The one SARS (or CIPC, or the Fund) gave, like eFiling’s submission reference">
+          {(p) => <input {...p} className="input" maxLength={60} value={f.reference} onChange={(x) => setF({ ...f, reference: x.target.value })} />}
+        </Field>
+        <Field label="Filed by">{(p) => <input {...p} className="input" maxLength={120} value={f.filedBy} onChange={(x) => setF({ ...f, filedBy: x.target.value })} />}</Field>
+        <Field label="Note (optional)">{(p) => <input {...p} className="input" maxLength={500} value={f.note} onChange={(x) => setF({ ...f, note: x.target.value })} />}</Field>
+        {error && <div className="banner alert small">{error}</div>}
+        <button className="btn primary big block" disabled={busy}>
+          {busy ? 'Saving…' : 'Mark as filed'}
+        </button>
+      </form>
+    </Drawer>
+  );
+}
 
 function PapersLine({ p }: { p: NonNullable<PracticeClient['papers']> }) {
   // A letter that isn't for compiling is no warning on the list: ISRS 4410 is a compilation's (the compile form says it, if they do compile).

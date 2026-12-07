@@ -11,7 +11,7 @@ year's figures are checked and put in (the standard update, CPDAUDIT.md).
 
 Everything here is in the shared code, so it is the same in Shap Pocket, except what's marked
 *Shap only*: CIPC's annual return, the Compensation Fund's return of earnings and the cash-flow
-forecast (from 1.33).
+forecast (from 1.33), with SARS's statements in it (from 1.34).
 
 The test server's made-up books (`apps/server/src/testdata/populate.ts`, `slip.ts`;
 docs/TEST_SERVER.md) take every rate and limit from the shared code too (`vatRateOn`,
@@ -145,7 +145,18 @@ due. Each is an estimate, said so on screen with who OpenWorks IT are:
 - **DTR01**: dividends tax owed, on its due date (`dwtDue`, from the day paid), less what the books
   show paid beyond it (a journal by hand), oldest first. Payments dated after the forecast's weeks
   aren't taken as paid within them (EMP201s, DTR01s, and PAYE, UIF and SDL beyond the pay runs).
-- Not in it: provisional tax and turnover tax (said on screen).
+- **SARS's own statements** (from 1.34, below): with a statement of account from the last six
+  months (`latestStatement`, `STATEMENT_MONTHS`), SARS's figure takes the place of the books' for
+  the periods on it, so no set-off is worked out. VAT: what it showed owing (a credit SARS owes as
+  nothing: not forecast as money in), less what's been paid to SARS after its day (payments booked
+  ahead too), on its last period's `vat201Due` (this week once that's past); then each ended
+  period after its last on its own VAT201; paid beyond all that comes off this period's. PAYE:
+  what it showed owing for the months to its last, less EMP201 payments for those months after its
+  day, on that month's `emp201Due` (this week once past), in place of those months' EMP201s and of
+  what the books owe beyond the pay runs; later months as above. Income tax: what it showed owing,
+  less provisional tax (IRP6) paid after its day, this week.
+- Not in it: provisional tax and turnover tax (said on screen), but income tax owing on SARS's
+  statement.
 
 Home's debtor days are now measured against invoices as issued (their VAT in them), not grossed up
 by `vatRateOn`.
@@ -169,6 +180,7 @@ hasn't announced yet.
 | A filed VAT201 is corrected by a revised return; input tax isn't increased by revising a past period (it's claimed in a later one, within five years): Locks says so when a reopen opens an ended VAT period | `periods.ts` `vatPeriodsReopened`, `Locks.tsx` | all | [SARS: request for correction](https://www.sars.gov.za/individuals/what-if-i-do-not-agree/request-for-corrections/), [VAT201 guide](https://www.sars.gov.za/gen-elec-04-g01-guide-for-completing-the-value-added-tax-vat201-declaration-external-guide) |
 | A tourist taking goods home is charged 15% (not zero-rated as an export); they claim it back from the VAT Refund Administrator | the docs (SALES_AND_STOCK.md) | all | [SARS: VAT refunds for tourists](https://www.sars.gov.za/types-of-tax/value-added-tax/vat-refunds-for-tourists-and-foreign-enterprises/) |
 | Bad debts (s22(1)): output VAT back at the invoice's rate | the ledger, `books.ts` | all | [VAT Act s22](https://www.acts.co.za/value-added-tax-act-1991/22__irrecoverable_debts) |
+| A linked Sorted's tax invoices and credit notes are standard-rated supplies on the VAT201 (fields 1 and 4); its write-offs claim no s22 relief by themselves (Shap can't tell the VAT paid over in them: the business's and its accountant's, by journal) | `taxforms.ts` `vat201`, `sorted.ts`, docs/SORTED.md | from 1.34 | VAT Act s20, s21, s22 (above) |
 | An amount paid in a client's name as its agent and recovered at cost is no supply by the one who paid it (a supply to an agent is made to its principal, s54(2)): the "Exempt or not a supply" option's hint says it's generally neither the business's supply nor its revenue, and as Shap counts every invoice line as revenue, to leave it off Shap's invoices, and an accounting practice is offered no invoice item for it (an invoice line is revenue: docs/ACCOUNTANT.md) | `vat.ts`, `industry.ts` (accounting) | all | [VAT Act s54](https://www.acts.co.za/value-added-tax-act-1991/54__agents_and_auctioneers) |
 
 ## Payroll
@@ -193,6 +205,55 @@ Checked 11 November 2026.
 | UIF from 24 hours a month with one employer (UICA s4(1)(a)) | `labour.ts` `LAW_HOURS_A_MONTH` | all | [UICA s4](https://source.acts.co.za/unemployment-insurance-contributions-act-2002/4__application_of_act.php) |
 | The national minimum wage: R28.79 from 1 March 2025, R30.23 from 1 March 2026 (not SARS's: the Department of Employment and Labour's, checked with these each year) | `labour.ts` `NATIONAL_MINIMUM_WAGE` | 2026, 2027 | [GN R.7083](https://www.gov.za/sites/default/files/gcis_document/202602/54075rg11941gon7083.pdf) |
 | SDL counts day wages with salaries (Home's warning) | `payroll.ts` (server) `sdlLine` | all | [SARS: SDL](https://www.sars.gov.za/types-of-tax/skills-development-levy/) |
+
+### The EMP501's certificates for e@syFile (from 1.34)
+
+`packages/shared/src/easyfile.ts` writes the EMP501's certificates (IRP5, or IT3(a) when no tax
+was taken off) as e@syFile Employer's import file, to SARS's PAYE Employer Reconciliation BRS,
+version 25, for the 2027 tax year
+([SARS_PAYE_BRS-PAYE-Employer-Reconciliation_V25-1-0](https://www.sars.gov.za/wp-content/uploads/Docs/PAYE/BRS/SARS_PAYE_BRS-PAYE-Employer-Reconciliation_V25-1-0.pdf),
+on [SARS: reconciliations](https://www.sars.gov.za/types-of-tax/pay-as-you-earn/reconciliations/)).
+`EASYFILE_BRS` names it: when SARS publishes a new BRS (each tax year), check the layout and the
+codes against it (the standard update). Shap makes the file; the employer imports it into
+e@syFile, checks it there and submits the EMP501. Shap files nothing.
+
+| Rule | Where |
+| --- | --- |
+| The employer's header (2010 first), a record per certificate (3010 first), the trailer (6010: the records before it; 6020, 6030: the codes and the amounts added up); every record ends 9999 | `easyfileText` |
+| `code,value`; alpha and free text in double quotes, numbers and dates not; no comma or pipe inside a value; a zero left out (4141 and 4142 shown when registered, even 0.00); no negatives | `easyText`, `easyfileText` |
+| Income in whole rands (rounded down); 4102, 4141, 4142, 4149 with cents | `easyfileText` |
+| Certificate number: PAYE reference, transaction year, 08 (interim) or 02 (final), 14 digits; given once and kept (`tax_certificates`), never another's | `certificateNumber`; `GET /api/payroll/emp501/easyfile` |
+| IRP5 when PAYE was taken off; otherwise IT3(a) with reason 02 (under the tax threshold) | `easyfileText` (4150) |
+| A director's pay under 3601, like a salary (SARS from 2019) | `emp501` |
+| The SDL reference (L and the PAYE reference's last nine) when registered for SDL; the UIF reference (U and the last nine) when UIF was paid | `sdlRefFor`, `uifForEmp501` |
+| What's missing (the contact person, the SIC7 code, the street address; each employee's names, date of birth, home address, how they're paid), in words, before a file is made | `employerProblems`, `certificateProblems` |
+| Latin-1 bytes; the file `PAYE-<PAYE reference>-<period>.csv` | `latin1` |
+
+The download needs `payroll.run` and is in the audit log (`easyfile`: it carries ID, tax and bank
+account numbers). The employer's details for SARS are kept in `settings.sars_employer`, each
+employee's in `employees.tax_details` (Payroll → Employees, "For their tax certificate"). In Shap
+Pocket too (the owner's).
+
+### SARS's statements of account (from 1.34)
+
+Accounts → SARS statements: the balance on a VAT, PAYE (the employer's statement, EMPSA) or income
+tax statement of account from eFiling, its date and the last period on it, typed in
+(`sars_statements`, one per kind and day; `books.adjust` to keep one, `reports.view` to see them).
+SARS doesn't publish its statements' layout, so Shap reads no file yet; that waits for samples.
+Each is set beside the books' figure for the same day and periods (`lib/sars-statements.ts`
+`statementCheck`):
+
+- VAT: the VAT account on the day, less the VAT on what's in the books after the last period
+  (`lib/vat-entries.ts`: everything but payments and refunds, as the forecast counts it).
+- PAYE: the PAYE, UIF and SDL accounts on the day, less what final pay runs paid after the last
+  month put on them.
+- Income tax: the income tax account on the day (Shap's year-end tax journals, less the provisional
+  tax paid).
+
+A difference is for the owner or their accountant to look into, and the screen says where to look
+(a return filed with other figures, interest or a penalty, a payment SARS hasn't allocated); Shap
+can't tell which figure is right. The forecast takes what's owed from the latest of each from the
+last six months (above). In Shap Pocket too, without the forecast.
 
 ## Dividends
 

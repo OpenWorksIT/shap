@@ -10,6 +10,7 @@ z.config({
 import { BUSINESS_TYPES } from './entities.js';
 import { clientVatNumberProblem, compact, idNumberProblem, taxNumberProblem } from './ids.js';
 import { PURCHASE_VAT_CODES, SALE_VAT_CODES } from './vat.js';
+import { bceaAnnualDays, FAMILY_REASONS, LEAVE_KINDS, type FamilyReason } from './leave.js';
 import { VAT_CATEGORIES } from './tax.js';
 import {
   ACCOUNT_TYPES,
@@ -495,6 +496,51 @@ export const taxEstimateInput = z.object({
 });
 
 // ---------------------------------------------------------------- payroll and dividends
+/** An address as SARS's e@syFile file takes it (packages/shared easyfile.ts). */
+export const sarsAddressInput = z.object({
+  unit: text(8).default(''),
+  complex: text(26).default(''),
+  streetNo: text(8).default(''),
+  street: text(26).default(''),
+  suburb: text(33).default(''),
+  city: text(21).default(''),
+  postalCode: text(10).default(''),
+  country: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, 'Two letters, like ZA').default('ZA'),
+});
+
+/** The employer's details for the e@syFile file: the contact person, SIC7 code and street address. */
+export const sarsEmployerInput = z.object({
+  contactFirstName: text(50).default(''),
+  contactSurname: text(50).default(''),
+  contactPosition: text(50).default(''),
+  businessTel: text(20).default(''),
+  cell: text(20).default(''),
+  email: z.string().trim().max(70).default(''),
+  sic7: z.string().trim().regex(/^(\d{5})?$/, 'A SIC7 code is five digits').default(''),
+  address: sarsAddressInput.prefault({}),
+});
+export type SarsEmployerInput = z.infer<typeof sarsEmployerInput>;
+
+/** An employee's details for their tax certificate in the e@syFile file. */
+export const employeeTaxDetailsInput = z.object({
+  surname: text(120).default(''),
+  firstNames: text(90).default(''),
+  /** For a passport (an ID number has the date of birth in it). */
+  passportCountry: z.string().trim().toUpperCase().regex(/^([A-Z]{3})?$/, 'Three letters, like ZWE').default(''),
+  birthDate: isoDate.nullable().default(null),
+  cell: text(20).default(''),
+  email: z.string().trim().max(70).default(''),
+  residential: sarsAddressInput.prefault({}),
+  /** 0 not paid by EFT, 1 current, 2 savings, 3 transmission, 4 bond, 5 credit card, 6 subscription share, 7 foreign. */
+  bankType: z.number().int().min(0).max(7).nullable().default(null),
+  bankNumber: z.string().trim().regex(/^\d{0,16}$/, 'Digits only').default(''),
+  bankBranch: z.string().trim().regex(/^(\d{6})?$/, 'A branch code is six digits').default(''),
+  bankName: text(50).default(''),
+  bankHolder: text(49).default(''),
+  bankRelationship: z.number().int().min(1).max(3).nullable().default(null),
+});
+export type EmployeeTaxDetailsInput = z.infer<typeof employeeTaxDetailsInput>;
+
 export const employeeInput = z.object({
   name: text(120).min(1, 'Give the employee’s name'),
   /** The 13-digit ID number (or a passport number): needed on the IRP5. */
@@ -510,8 +556,54 @@ export const employeeInput = z.object({
   endDate: isoDate.nullable().default(null),
   bankDetails: text(300).default(''),
   active: z.boolean().default(true),
+  /** Leave (packages/shared leave.ts): the days worked in a usual week, the annual and family responsibility leave in a cycle. */
+  leaveDaysPerWeek: z.number().min(0.5, 'Give the days they work in a usual week').max(7, 'A week has seven days').default(5),
+  /** Null: the BCEA's three weeks for the days they work. */
+  annualLeaveDays: z.number().min(0).max(366).nullable().default(null),
+  familyLeaveDays: z.number().min(0).max(30).default(3),
+  /** When Shap's leave records start, if after the start date, and what was owed or taken by then. */
+  leaveFrom: isoDate.nullable().default(null),
+  leaveOpeningAnnual: z.number().min(-366).max(366).default(0),
+  leaveOpeningSick: z.number().min(0).max(366).default(0),
+  leaveOpeningFamily: z.number().min(0).max(30).default(0),
+  /** For their tax certificate (e@syFile): left as it is when not sent. */
+  taxDetails: employeeTaxDetailsInput.optional(),
 });
+/** What's wrong with an employee's leave terms: less annual leave than the BCEA's three weeks (s20(2)), or records starting before they did. */
+export function employeeLeaveProblem(e: { leaveDaysPerWeek: number; annualLeaveDays: number | null; leaveFrom: string | null; startDate: string }): string | null {
+  const least = bceaAnnualDays(e.leaveDaysPerWeek);
+  if (e.annualLeaveDays != null && e.annualLeaveDays < least) return `The BCEA gives at least three weeks’ annual leave a year: ${least} working days for ${e.leaveDaysPerWeek} days a week`;
+  if (e.leaveFrom && e.leaveFrom < e.startDate) return 'Leave records start on or after the day they started';
+  return null;
+}
 export type EmployeeInput = z.infer<typeof employeeInput>;
+
+/** Leave taken (or, for annual leave, added or taken off by an adjustment with its reason). */
+export const leaveInput = z
+  .object({
+    employeeId: uuid,
+    kind: z.enum(LEAVE_KINDS),
+    adjustment: z.boolean().default(false),
+    fromDate: isoDate,
+    toDate: isoDate,
+    days: z.number().min(-366).max(366),
+    paid: z.boolean().optional(),
+    /** Sick leave: a medical certificate was handed in (s23). */
+    certificate: z.boolean().default(false),
+    /** Family responsibility leave: why (s27(2)). */
+    reason: z.enum(['', ...(Object.keys(FAMILY_REASONS) as FamilyReason[])]).default(''),
+    note: text(300).default(''),
+  })
+  .superRefine((l, ctx) => {
+    if (l.toDate < l.fromDate) ctx.addIssue({ code: 'custom', path: ['toDate'], message: 'The last day is before the first' });
+    if (l.adjustment) {
+      if (l.kind !== 'annual') ctx.addIssue({ code: 'custom', path: ['kind'], message: 'Only annual leave is adjusted: record other leave as taken' });
+      if (l.days === 0) ctx.addIssue({ code: 'custom', path: ['days'], message: 'Give the days added (or, with a minus, taken off)' });
+      if (!l.note.trim()) ctx.addIssue({ code: 'custom', path: ['note'], message: 'Say why: an adjustment needs its reason' });
+    } else if (l.days <= 0) ctx.addIssue({ code: 'custom', path: ['days'], message: 'Give the working days taken' });
+    if (l.kind === 'family' && !l.adjustment && !l.reason) ctx.addIssue({ code: 'custom', path: ['reason'], message: 'Say what it was for: a sick child, or a death in the family' });
+  });
+export type LeaveInput = z.infer<typeof leaveInput>;
 
 export const payRunInput = z.object({
   period: z.string().regex(/^\d{4}-\d{2}$/, 'Choose the month'),
@@ -527,6 +619,8 @@ export const payLineInput = z.object({
   /** A bonus or other once-off payment. */
   extraCents: positiveCents.default(0),
   note: text(200).default(''),
+  /** Annual leave paid out on leaving (s40): null for the days Shap works out from the leave records. */
+  leavePaidOutDays: z.number().min(0).max(366).nullable().default(null),
 });
 
 export const dividendInput = z.object({
@@ -541,6 +635,25 @@ export const dividendInput = z.object({
   sourceId: uuid.nullable().default(null),
   note: text(300).default(''),
 });
+
+/** What SARS's statements of account are kept for: VAT, PAYE (the employer's statement, EMPSA) and income tax. */
+export const SARS_STATEMENT_KINDS = ['vat', 'paye', 'income_tax'] as const;
+export type SarsStatementKind = (typeof SARS_STATEMENT_KINDS)[number];
+export const SARS_STATEMENT_WORDS: Record<SarsStatementKind, string> = { vat: 'VAT', paye: 'PAYE, UIF and SDL (EMPSA)', income_tax: 'Income tax' };
+
+/**
+ * A SARS statement of account, as read off eFiling: its date, the balance it shows (owed to SARS;
+ * a credit SARS owes, negative) and the last period on it (a VAT period's last day, a PAYE month's
+ * last day, a year of assessment's last day).
+ */
+export const sarsStatementInput = z.object({
+  kind: z.enum(SARS_STATEMENT_KINDS),
+  statementDate: isoDate,
+  balanceCents: cents,
+  lastPeriod: isoDate,
+  note: text(300).default(''),
+});
+export type SarsStatementInput = z.infer<typeof sarsStatementInput>;
 
 export const sarsPaymentInput = z.object({
   /** EMP201 (PAYE, UIF, SDL), dividends tax, or provisional tax (IRP6: paid towards the year's income tax). */

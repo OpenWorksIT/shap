@@ -4,7 +4,8 @@
  */
 import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AGE_BAND_LABELS, formatDate, formatZar, idNumberProblem, latePayNote, taxNumberProblem, todayIso, type AgeBand, entity, paysOutProfit } from '@shap/shared';
+import { AGE_BAND_LABELS, formatDate, formatZar, idNumberProblem, latePayNote, taxNumberProblem, todayIso, type AgeBand, entity, paysOutProfit, bceaAnnualDays, formatDays } from '@shap/shared';
+import { LeaveTab } from './Leave';
 import { FileButton } from '../components/Files';
 import { PageHead } from '../components/Shell';
 import { Drawer, Empty, ErrorBox, Field, Icon, Loading, Money, MoneyInput, Tabs, useToast } from '../components/ui';
@@ -14,7 +15,7 @@ import { useAuthed } from '../lib/session';
 import { UNEXPECTED } from '../lib/words';
 import { EstimateNote } from '../components/EstimateNote';
 
-type Tab = 'runs' | 'people' | 'sars' | 'dividends';
+type Tab = 'runs' | 'people' | 'leave' | 'sars' | 'dividends';
 
 interface Employee {
   id: string;
@@ -30,7 +31,73 @@ interface Employee {
   endDate: string | null;
   bankDetails: string;
   active: boolean;
+  leaveDaysPerWeek: number | string;
+  annualLeaveDays: number | string | null;
+  familyLeaveDays: number | string;
+  leaveFrom: string | null;
+  leaveOpeningAnnual: number | string;
+  leaveOpeningSick: number | string;
+  leaveOpeningFamily: number | string;
+  taxDetails?: Partial<TaxDetails>;
 }
+
+interface SarsAddressForm {
+  unit: string;
+  complex: string;
+  streetNo: string;
+  street: string;
+  suburb: string;
+  city: string;
+  postalCode: string;
+  country: string;
+}
+const NO_ADDRESS: SarsAddressForm = { unit: '', complex: '', streetNo: '', street: '', suburb: '', city: '', postalCode: '', country: 'ZA' };
+
+/** An employee's details for their tax certificate in the e@syFile file (packages/shared schemas.ts). */
+interface TaxDetails {
+  surname: string;
+  firstNames: string;
+  passportCountry: string;
+  birthDate: string | null;
+  cell: string;
+  email: string;
+  residential: SarsAddressForm;
+  bankType: number | null;
+  bankNumber: string;
+  bankBranch: string;
+  bankName: string;
+  bankHolder: string;
+  bankRelationship: number | null;
+}
+
+/** SARS's account types for the certificate (code 3240). */
+const BANK_TYPES: [number, string][] = [
+  [1, 'Current or cheque account'],
+  [2, 'Savings account'],
+  [3, 'Transmission account'],
+  [4, 'Bond account'],
+  [5, 'Credit card account'],
+  [6, 'Subscription share account'],
+  [7, 'A foreign bank account'],
+  [0, 'Not paid into a bank account (cash or cheque)'],
+];
+
+/** A street address in the pieces SARS's file takes. */
+function AddressFields({ value: a, onChange, what }: { value: SarsAddressForm; onChange: (a: SarsAddressForm) => void; what: string }) {
+  const set = (k: keyof SarsAddressForm, v: string) => onChange({ ...a, [k]: v });
+  return (
+    <div className="form-grid">
+      <Field label="Unit number (if any)">{(p) => <input {...p} className="input" maxLength={8} value={a.unit} onChange={(x) => set('unit', x.target.value)} />}</Field>
+      <Field label="Complex (if any)">{(p) => <input {...p} className="input" maxLength={26} value={a.complex} onChange={(x) => set('complex', x.target.value)} />}</Field>
+      <Field label="Street number">{(p) => <input {...p} className="input" maxLength={8} value={a.streetNo} onChange={(x) => set('streetNo', x.target.value)} />}</Field>
+      <Field label={`${what} street (or farm name)`}>{(p) => <input {...p} className="input" maxLength={26} value={a.street} onChange={(x) => set('street', x.target.value)} />}</Field>
+      <Field label="Suburb or district">{(p) => <input {...p} className="input" maxLength={33} value={a.suburb} onChange={(x) => set('suburb', x.target.value)} />}</Field>
+      <Field label="City or town">{(p) => <input {...p} className="input" maxLength={21} value={a.city} onChange={(x) => set('city', x.target.value)} />}</Field>
+      <Field label="Postal code">{(p) => <input {...p} className="input" inputMode="numeric" maxLength={10} value={a.postalCode} onChange={(x) => set('postalCode', x.target.value)} />}</Field>
+    </div>
+  );
+}
+
 interface RunRow {
   id: string;
   period: string;
@@ -58,6 +125,12 @@ interface Line {
   sdlCents: number;
   netCents: number;
   note: string;
+  endDate: string | null;
+  unpaidLeaveDays: number | string;
+  unpaidLeaveCents: number | string;
+  leavePaidOutDays: number | string;
+  leavePaidOutGiven: number | string | null;
+  leavePaidOutCents: number | string;
 }
 
 const monthName = (period: string) => new Date(`${period}-01T00:00:00Z`).toLocaleDateString('en-ZA', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -75,6 +148,7 @@ export default function PayrollPage() {
       ? [
           { value: 'runs' as Tab, label: 'Pay runs' },
           { value: 'people' as Tab, label: 'Employees' },
+          { value: 'leave' as Tab, label: 'Leave' },
         ]
       : []),
     { value: 'sars' as Tab, label: 'SARS' },
@@ -86,6 +160,7 @@ export default function PayrollPage() {
       <Tabs<Tab> value={tab} onChange={(t) => setParams({ tab: t }, { replace: true })} tabs={tabs} />
       {tab === 'runs' && payroll && <Runs />}
       {tab === 'people' && payroll && <Employees />}
+      {tab === 'leave' && payroll && <LeaveTab />}
       {tab === 'sars' && <Sars />}
       {tab === 'dividends' && dividends && <Dividends />}
     </div>
@@ -231,6 +306,8 @@ function RunDrawer({ id, onClose }: { id: string; onClose: () => void }) {
                     {l.overtimeCents > 0 && <div className="xs muted">+ {formatZar(l.overtimeCents)} overtime</div>}
                     {l.commissionCents > 0 && <div className="xs muted">+ {formatZar(l.commissionCents)} commission</div>}
                     {l.extraCents > 0 && <div className="xs muted">+ {formatZar(l.extraCents)} {l.note || 'bonus'}</div>}
+                    {Number(l.unpaidLeaveCents) > 0 && <div className="xs muted">− {formatZar(Number(l.unpaidLeaveCents))} unpaid leave ({formatDays(Number(l.unpaidLeaveDays))})</div>}
+                    {Number(l.leavePaidOutCents) > 0 && <div className="xs muted">+ {formatZar(Number(l.leavePaidOutCents))} annual leave paid out ({formatDays(Number(l.leavePaidOutDays))})</div>}
                   </td>
                   <td className="num hide-sm"><Money cents={l.grossCents} /></td>
                   <td className="num"><Money cents={l.payeCents} /></td>
@@ -279,6 +356,7 @@ function RunDrawer({ id, onClose }: { id: string; onClose: () => void }) {
       {edit && (
         <LineDrawer
           line={edit}
+          period={run.period}
           onClose={() => setEdit(null)}
           onSave={(body) =>
             void act(() => api(`/api/pay-runs/${id}/lines/${edit.employeeId}`, { method: 'PUT', body })).then(() => setEdit(null))
@@ -290,20 +368,36 @@ function RunDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
-function LineDrawer({ line, onClose, onSave, onRemove }: { line: Line; onClose: () => void; onSave: (b: { salaryCents: number; overtimeCents: number; commissionCents: number; extraCents: number; note: string }) => void; onRemove: () => void }) {
+function LineDrawer({ line, period, onClose, onSave, onRemove }: { line: Line; period: string; onClose: () => void; onSave: (b: { salaryCents: number; overtimeCents: number; commissionCents: number; extraCents: number; note: string; leavePaidOutDays: number | null }) => void; onRemove: () => void }) {
   const [salary, setSalary] = useState<number | null>(line.salaryCents);
   const [overtime, setOvertime] = useState<number | null>(line.overtimeCents || null);
   const [commission, setCommission] = useState<number | null>(line.commissionCents || null);
   const [extra, setExtra] = useState<number | null>(line.extraCents || null);
   const [note, setNote] = useState(line.note);
+  // Leaving this month: the annual leave owed on the last day is paid out (BCEA s40), as the leave records have it unless changed here.
+  const leaving = Boolean(line.endDate && line.endDate.slice(0, 7) === period);
+  const [outDays, setOutDays] = useState<string>(line.leavePaidOutGiven == null ? '' : String(Number(line.leavePaidOutGiven)));
   return (
     <Drawer title={line.name} sub="This month only" onClose={onClose}>
-      <form className="stack" onSubmit={(e) => (e.preventDefault(), onSave({ salaryCents: salary ?? 0, overtimeCents: overtime ?? 0, commissionCents: commission ?? 0, extraCents: extra ?? 0, note }))}>
-        <Field label="Salary this month" hint="Less for a part month or unpaid leave">{(p) => <MoneyInput {...p} value={salary} onChange={setSalary} />}</Field>
+      <form className="stack" onSubmit={(e) => (e.preventDefault(), onSave({ salaryCents: salary ?? 0, overtimeCents: overtime ?? 0, commissionCents: commission ?? 0, extraCents: extra ?? 0, note, leavePaidOutDays: leaving && outDays.trim() !== '' ? Number(outDays) : null }))}>
+        <Field label="Salary this month" hint="The full month’s salary: less only for a part month. Unpaid leave recorded under Leave comes off by itself">{(p) => <MoneyInput {...p} value={salary} onChange={setSalary} />}</Field>
+        {Number(line.unpaidLeaveCents) > 0 && (
+          <p className="xs muted">
+            Unpaid leave this month: {formatDays(Number(line.unpaidLeaveDays))}, {formatZar(Number(line.unpaidLeaveCents))} off the salary at a day’s pay (BCEA s35: the month’s salary × 3 ÷ 13 ÷ the days they work in a week), from the leave records.
+          </p>
+        )}
         <Field label="Overtime (optional)" hint="Taxed with the salary, as SARS’s tables do">{(p) => <MoneyInput {...p} value={overtime} onChange={setOvertime} />}</Field>
         <Field label="Commission (optional)" hint="Taxed with the salary; no UIF on commission">{(p) => <MoneyInput {...p} value={commission} onChange={setCommission} />}</Field>
         <Field label="Bonus or other once-off pay (optional)" hint="Taxed as the tax it adds to the year, on top of any earlier bonus">{(p) => <MoneyInput {...p} value={extra} onChange={setExtra} />}</Field>
         {Boolean(extra) && <Field label="What it’s for">{(p) => <input {...p} className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Year-end bonus" />}</Field>}
+        {leaving && (
+          <Field
+            label="Annual leave paid out on leaving (days)"
+            hint={`They leave on ${formatDate(line.endDate)}: the leave records have ${formatDays(Number(line.leavePaidOutDays))} owed then (${formatZar(Number(line.leavePaidOutCents))}), taxed as an annual payment. Leave it empty for that; give the days if they differ.`}
+          >
+            {(p) => <input {...p} className="input" type="number" min={0} step={0.5} value={outDays} onChange={(e) => setOutDays(e.target.value)} placeholder={String(Number(line.leavePaidOutDays))} />}
+          </Field>
+        )}
         <button className="btn primary big block">Work it out</button>
         <button type="button" className="btn quiet danger" onClick={onRemove}>
           Not paid this month
@@ -372,12 +466,39 @@ function EmployeeDrawer({ employee: e, onClose, onSaved }: { employee: Employee 
     endDate: e?.endDate ?? '',
     bankDetails: e?.bankDetails ?? '',
     active: e?.active ?? true,
+    leaveDaysPerWeek: e ? Number(e.leaveDaysPerWeek) : 5,
+    annualLeaveDays: e?.annualLeaveDays == null ? '' : String(Number(e.annualLeaveDays)),
+    familyLeaveDays: e ? Number(e.familyLeaveDays) : 3,
+    leaveFrom: e?.leaveFrom ?? '',
+    leaveOpeningAnnual: e ? Number(e.leaveOpeningAnnual) : 0,
+    leaveOpeningSick: e ? Number(e.leaveOpeningSick) : 0,
+    leaveOpeningFamily: e ? Number(e.leaveOpeningFamily) : 0,
   });
+  const td = e?.taxDetails ?? {};
+  const [t, setT] = useState<TaxDetails>({
+    surname: td.surname ?? '',
+    firstNames: td.firstNames ?? '',
+    passportCountry: td.passportCountry ?? '',
+    birthDate: td.birthDate ?? null,
+    cell: td.cell ?? '',
+    email: td.email ?? '',
+    residential: { ...NO_ADDRESS, ...(td.residential ?? {}) },
+    bankType: td.bankType ?? null,
+    bankNumber: td.bankNumber ?? '',
+    bankBranch: td.bankBranch ?? '',
+    bankName: td.bankName ?? '',
+    bankHolder: td.bankHolder ?? '',
+    bankRelationship: td.bankRelationship ?? null,
+  });
+  const setTax = <K extends keyof TaxDetails>(k: K, v: TaxDetails[K]) => setT((x) => ({ ...x, [k]: v }));
+  const saId = /^\d{13}$/.test(f.idNumber.replace(/\s+/g, '')) && !idNumberProblem(f.idNumber);
+  const nameParts = f.name.trim().split(/\s+/);
   const [error, setError] = useState('');
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const save = async (ev: FormEvent) => {
     ev.preventDefault();
-    const body = { ...f, salaryCents: f.salaryCents ?? 0, endDate: f.endDate || null };
+    const taxDetails = { ...t, birthDate: saId ? null : t.birthDate || null, passportCountry: saId ? '' : t.passportCountry, bankNumber: t.bankNumber.replace(/\D/g, ''), bankBranch: t.bankBranch.replace(/\D/g, '') };
+    const body = { ...f, salaryCents: f.salaryCents ?? 0, endDate: f.endDate || null, annualLeaveDays: f.annualLeaveDays.trim() === '' ? null : Number(f.annualLeaveDays), leaveFrom: f.leaveFrom || null, taxDetails };
     try {
       if (e) await api(`/api/employees/${e.id}`, { method: 'PUT', body });
       else await api('/api/employees', { body });
@@ -432,7 +553,92 @@ function EmployeeDrawer({ employee: e, onClose, onSaved }: { employee: Employee 
             <div className="xs muted">Untick for someone working under 24 hours a month, or a non-executive director. Ask your accountant if unsure.</div>
           </span>
         </label>
+        <h3>Leave</h3>
+        <div className="form-grid">
+          <Field label="Days they work in a usual week" hint="For a day’s pay and the leave a week gives">
+            {(p) => <input {...p} className="input" type="number" min={0.5} max={7} step={0.5} value={f.leaveDaysPerWeek} onChange={(x) => set('leaveDaysPerWeek', Number(x.target.value))} />}
+          </Field>
+          <Field label="Annual leave a year (working days)" hint={`At least the BCEA’s three weeks: ${bceaAnnualDays(f.leaveDaysPerWeek || 5)}. More if their contract gives more`}>
+            {(p) => <input {...p} className="input" type="number" min={0} step={0.5} value={f.annualLeaveDays} placeholder={String(bceaAnnualDays(f.leaveDaysPerWeek || 5))} onChange={(x) => set('annualLeaveDays', x.target.value)} />}
+          </Field>
+          <Field label="Family responsibility leave a year (days)" hint="Three in the BCEA; a sectoral determination or the contract may give more">
+            {(p) => <input {...p} className="input" type="number" min={0} max={30} step={0.5} value={f.familyLeaveDays} onChange={(x) => set('familyLeaveDays', Number(x.target.value))} />}
+          </Field>
+          <Field label="Leave records start (if after they started)" hint="When you start keeping their leave in Shap">
+            {(p) => <input {...p} className="input" type="date" value={f.leaveFrom} onChange={(x) => set('leaveFrom', x.target.value)} />}
+          </Field>
+        </div>
+        {f.leaveFrom && f.leaveFrom > f.startDate && (
+          <div className="form-grid">
+            <Field label={`Annual leave owed on ${formatDate(f.leaveFrom)} (days)`}>
+              {(p) => <input {...p} className="input" type="number" step={0.5} value={f.leaveOpeningAnnual} onChange={(x) => set('leaveOpeningAnnual', Number(x.target.value))} />}
+            </Field>
+            <Field label="Paid sick days already taken in that sick leave cycle" hint="Their 36-month cycle from the day they started">
+              {(p) => <input {...p} className="input" type="number" min={0} step={0.5} value={f.leaveOpeningSick} onChange={(x) => set('leaveOpeningSick', Number(x.target.value))} />}
+            </Field>
+            <Field label="Family responsibility days already taken that year" hint="Their leave year runs from the day they started">
+              {(p) => <input {...p} className="input" type="number" min={0} step={0.5} value={f.leaveOpeningFamily} onChange={(x) => set('leaveOpeningFamily', Number(x.target.value))} />}
+            </Field>
+          </div>
+        )}
         <Field label="Their bank details (optional)">{(p) => <textarea {...p} className="textarea" rows={2} value={f.bankDetails} onChange={(x) => set('bankDetails', x.target.value)} />}</Field>
+        <details className="stack">
+          <summary>
+            <strong>For their tax certificate</strong>
+            <div className="xs muted">What SARS’s e@syFile file needs for their IRP5 or IT3(a) (Payroll → SARS). Optional until you make that file.</div>
+          </summary>
+          <div className="form-grid">
+            <Field label="Surname">{(p) => <input {...p} className="input" maxLength={120} value={t.surname} placeholder={nameParts.length > 1 ? nameParts[nameParts.length - 1] : ''} onChange={(x) => setTax('surname', x.target.value)} />}</Field>
+            <Field label="First names (all of them)">{(p) => <input {...p} className="input" maxLength={90} value={t.firstNames} placeholder={nameParts.length > 1 ? nameParts.slice(0, -1).join(' ') : ''} onChange={(x) => setTax('firstNames', x.target.value)} />}</Field>
+            {!saId && (
+              <>
+                <Field label="Country that issued their passport" hint="Three letters, like ZWE or MOZ">
+                  {(p) => <input {...p} className="input" maxLength={3} value={t.passportCountry} onChange={(x) => setTax('passportCountry', x.target.value.toUpperCase())} />}
+                </Field>
+                <Field label="Date of birth" hint="A South African ID number has it already">
+                  {(p) => <input {...p} className="input" type="date" value={t.birthDate ?? ''} onChange={(x) => setTax('birthDate', x.target.value || null)} />}
+                </Field>
+              </>
+            )}
+            <Field label="Their cellphone (optional)">{(p) => <input {...p} className="input" inputMode="tel" maxLength={20} value={t.cell} onChange={(x) => setTax('cell', x.target.value)} />}</Field>
+            <Field label="Their e-mail (optional)">{(p) => <input {...p} className="input" type="email" maxLength={70} value={t.email} onChange={(x) => setTax('email', x.target.value)} />}</Field>
+          </div>
+          <strong className="small">Where they live</strong>
+          <AddressFields value={t.residential} onChange={(a) => setTax('residential', a)} what="Their" />
+          <strong className="small">How they’re paid</strong>
+          <div className="form-grid">
+            <Field label="Account type">
+              {(p) => (
+                <select {...p} className="select" value={t.bankType ?? ''} onChange={(x) => setTax('bankType', x.target.value === '' ? null : Number(x.target.value))}>
+                  <option value="">Choose…</option>
+                  {BANK_TYPES.map(([v, l]) => (
+                    <option key={v} value={v}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            {t.bankType != null && t.bankType !== 0 && t.bankType !== 7 && (
+              <>
+                <Field label="Account number">{(p) => <input {...p} className="input" inputMode="numeric" maxLength={20} value={t.bankNumber} onChange={(x) => setTax('bankNumber', x.target.value)} />}</Field>
+                <Field label="Branch code" hint="Six digits">{(p) => <input {...p} className="input" inputMode="numeric" maxLength={7} value={t.bankBranch} onChange={(x) => setTax('bankBranch', x.target.value)} />}</Field>
+                <Field label="Bank">{(p) => <input {...p} className="input" maxLength={50} value={t.bankName} onChange={(x) => setTax('bankName', x.target.value)} />}</Field>
+                <Field label="Account holder’s name">{(p) => <input {...p} className="input" maxLength={49} value={t.bankHolder} onChange={(x) => setTax('bankHolder', x.target.value)} />}</Field>
+                <Field label="Whose account">
+                  {(p) => (
+                    <select {...p} className="select" value={t.bankRelationship ?? ''} onChange={(x) => setTax('bankRelationship', x.target.value === '' ? null : Number(x.target.value))}>
+                      <option value="">Choose…</option>
+                      <option value={1}>Their own</option>
+                      <option value={2}>Joint</option>
+                      <option value={3}>Someone else’s</option>
+                    </select>
+                  )}
+                </Field>
+              </>
+            )}
+          </div>
+        </details>
         {e && (
           <label className="check">
             <input type="checkbox" checked={f.active} onChange={(x) => set('active', x.target.checked)} />
@@ -750,6 +956,60 @@ interface Emp501Data {
   declared: { paye: number; uif: number; sdl: number; paid: number; total: number };
   employees: { id: string; name: string; certificate: 'IRP5' | 'IT3(a)'; taxNumber: string; periodFrom: string; periodTo: string; codes: Record<string, number>; problems: string[] }[];
   differences: { unpaidCents: number; payeCents: number; uifCents: number; sdlCents: number };
+  /** What the e@syFile file still needs: the employer's details and each employee's. */
+  easyfile: { employer: string[]; employees: { id: string; problems: string[] }[] };
+}
+
+const lower = (p: string) => p.charAt(0).toLowerCase() + p.slice(1);
+
+/** The employer's details for the e@syFile file that Settings doesn't hold. */
+function SarsEmployerDrawer({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const { data, error: loadError, reload } = useApi<{ details: { contactFirstName: string; contactSurname: string; contactPosition: string; businessTel: string; cell: string; email: string; sic7: string; address: SarsAddressForm }; fallback: { businessTel: string; email: string; address: string } }>('/api/payroll/sars-employer');
+  const [f, setF] = useState<NonNullable<typeof data>['details'] | null>(null);
+  const [error, setError] = useState('');
+  if (loadError) return <Drawer title="Your details for SARS" onClose={onClose}><ErrorBox error={loadError} onRetry={reload} /></Drawer>;
+  if (!data) return <Drawer title="Your details for SARS" onClose={onClose}><Loading /></Drawer>;
+  const v = f ?? { ...data.details, address: { ...NO_ADDRESS, ...data.details.address } };
+  const set = <K extends keyof typeof v>(k: K, x: (typeof v)[K]) => setF({ ...v, [k]: x });
+  const save = async (ev: FormEvent) => {
+    ev.preventDefault();
+    try {
+      await api('/api/payroll/sars-employer', { method: 'PUT', body: v });
+      toast('Saved');
+      onSaved();
+    } catch (err) {
+      if (!(err instanceof ApiError)) console.error(err);
+      setError(err instanceof ApiError ? err.message : UNEXPECTED);
+    }
+  };
+  return (
+    <Drawer title="Your details for SARS" sub="For the e@syFile file’s employer record" onClose={onClose}>
+      <form className="stack" onSubmit={save}>
+        <p className="xs muted">The business’s name and its PAYE, SDL and UIF references come from Settings → Company.</p>
+        <div className="form-grid">
+          <Field label="Contact person’s first name">{(p) => <input {...p} className="input" maxLength={50} value={v.contactFirstName} onChange={(x) => set('contactFirstName', x.target.value)} />}</Field>
+          <Field label="Contact person’s surname">{(p) => <input {...p} className="input" maxLength={50} value={v.contactSurname} onChange={(x) => set('contactSurname', x.target.value)} />}</Field>
+          <Field label="Their position (optional)">{(p) => <input {...p} className="input" maxLength={50} value={v.contactPosition} onChange={(x) => set('contactPosition', x.target.value)} />}</Field>
+          <Field label="Business phone" hint={data.fallback.businessTel ? `Blank: ${data.fallback.businessTel}, from Settings` : undefined}>
+            {(p) => <input {...p} className="input" inputMode="tel" maxLength={20} value={v.businessTel} onChange={(x) => set('businessTel', x.target.value)} />}
+          </Field>
+          <Field label="Cellphone (optional)">{(p) => <input {...p} className="input" inputMode="tel" maxLength={20} value={v.cell} onChange={(x) => set('cell', x.target.value)} />}</Field>
+          <Field label="E-mail" hint={data.fallback.email ? `Blank: ${data.fallback.email}, from Settings` : undefined}>
+            {(p) => <input {...p} className="input" type="email" maxLength={70} value={v.email} onChange={(x) => set('email', x.target.value)} />}
+          </Field>
+          <Field label="SIC7 code" hint="Five digits: SARS’s code for what the business does (on its list of SIC7 codes, or ask your accountant)">
+            {(p) => <input {...p} className="input" inputMode="numeric" maxLength={5} value={v.sic7} onChange={(x) => set('sic7', x.target.value.replace(/\D/g, ''))} />}
+          </Field>
+        </div>
+        <strong className="small">The business’s street address</strong>
+        {data.fallback.address && <p className="xs muted">In Settings: {data.fallback.address}</p>}
+        <AddressFields value={v.address} onChange={(a) => set('address', a)} what="The" />
+        {error && <div className="banner alert small">{error}</div>}
+        <button className="btn primary big block">Save</button>
+      </form>
+    </Drawer>
+  );
 }
 
 /**
@@ -767,6 +1027,9 @@ function Emp501() {
   const { data, error, reload } = useApi<Emp501Data>(`/api/payroll/emp501?year=${year}&kind=${kind}`);
   const years = [thisYear, thisYear - 1, thisYear - 2];
   const off = data ? Object.entries(data.differences).filter(([, v]) => v !== 0) : [];
+  const { can } = useAuthed();
+  const [details, setDetails] = useState(false);
+  const fileProblems = data ? data.easyfile.employer.length + data.easyfile.employees.reduce((t, x) => t + x.problems.length, 0) : 0;
   return (
     <section className="panel stack">
       <div className="panel-head stack" style={{ gap: 4 }}>
@@ -862,10 +1125,41 @@ function Emp501() {
                         {p}
                       </div>
                     ))}
+                    {(() => {
+                      // The tax and ID number problems are shown above already.
+                      const more = (data.easyfile.employees.find((x) => x.id === e.id)?.problems ?? []).filter((p) => !(e.problems.length && /income tax number|ID number|passport number/.test(p)));
+                      return more.length > 0 ? <div className="xs muted">For the e@syFile file: {more.map(lower).join('; ')} (on their details in Employees)</div> : null;
+                    })()}
                   </span>
                 </li>
               ))}
             </ul>
+            <div className="stack" style={{ gap: 6 }}>
+              <strong className="small">The e@syFile import file</strong>
+              <p className="xs muted">
+                Instead of typing each certificate into e@syFile Employer, import this file there: it holds the certificates with SARS’s codes and the details SARS asks for. e@syFile checks it as it imports;
+                you check the certificates and submit the EMP501 there. Each certificate keeps its number if you make the file again.
+              </p>
+              {data.easyfile.employer.length > 0 && (
+                <div className="banner small">
+                  Your details for SARS still need: {data.easyfile.employer.map(lower).join('; ')}.
+                </div>
+              )}
+              <div className="row wrap">
+                {can('payroll.run') && (
+                  <button type="button" className="btn" onClick={() => setDetails(true)}>
+                    Your details for SARS
+                  </button>
+                )}
+                {can('payroll.run') && data.employees.length > 0 && fileProblems === 0 && (
+                  <FileButton className="btn" path={`/api/payroll/emp501/easyfile?year=${year}&kind=${kind}`} title={`e@syFile ${kind} ${year}`}>
+                    <Icon name="share" size={16} />
+                    The e@syFile file
+                  </FileButton>
+                )}
+              </div>
+              {data.employees.length > 0 && fileProblems > 0 && <p className="xs muted">The file can be made once the details above are filled in.</p>}
+            </div>
             <FileButton className="btn" path={`/api/payroll/emp501?year=${year}&kind=${kind}&format=csv`} title={`EMP501 ${kind} ${year}`}>
               <Icon name="share" size={16} />
               Certificates with SARS’s source codes (CSV)
@@ -878,6 +1172,7 @@ function Emp501() {
           </>
         )}
       </div>
+      {details && <SarsEmployerDrawer onClose={() => setDetails(false)} onSaved={() => (setDetails(false), void reload())} />}
     </section>
   );
 }

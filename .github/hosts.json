@@ -90,6 +90,11 @@
    "host": "(each linked client's own Shap)",
    "kind": "sends",
    "why": "Shap Accountant, only for a client whose owner made the practice a link in their own Shap (Settings → People who sign in → Your accountant), at the address in that link: the link's code and the practice's name once, then with the link's credential: who in the practice opens the books (their name, an id and whether they sign in with two-factor) and at what level, asking for the client's checks, taking someone out, or unlinking. Nothing from the practice's own books. Public https addresses only, unless LINK_PRIVATE is set (lib/link-call.ts)."
+  },
+  {
+   "host": "(a linked practice's own Sorted)",
+   "kind": "sends",
+   "why": "Only once the owner pastes in a link the practice made in its Sorted (Accounts → From Sorted): the link's code, this business's name and this Shap's address once; then, with the link's credential, asking for Sorted's health (its version, VAT registration, lock date and what its checks find) and each day's invoices, credit notes, payments and write-offs, or unlinking. Nothing from these books goes. Public https addresses only, unless LINK_PRIVATE is set (lib/link-call.ts, modules/sorted.ts)."
   }
  ]
 }

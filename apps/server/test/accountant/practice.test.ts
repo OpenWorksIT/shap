@@ -6,7 +6,8 @@
  * books means nothing in another's. All data made up.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ACCOUNTANT_TERMS_VERSION, deadlinesFor } from '@shap/shared';
+import { ACCOUNTANT_TERMS_VERSION, addDays, deadlinesFor } from '@shap/shared';
+import { today } from '../../src/lib/books.js';
 import { dbScope } from '../../src/db/routing.js';
 import { appVersion } from '../../src/modules/system.js';
 import { expectCleanAudit, login, setup, type TestEnv } from '../helpers.js';
@@ -179,6 +180,38 @@ describe('Shap Accountant: a practice and the clients it keeps', () => {
     const row = list.clients.find((x: { id: string }) => x.id === id);
     expect(row.health.company).toBe('Made-up Movers (Pty) Ltd');
     expect(row.healthAt).toBeTruthy();
+  });
+
+  it('marks a return as filed (the day, the reference, who filed it), shows it on the list, and undoes it', async () => {
+    const movers = async () => (await owner.get('/api/practice')).clients.find((x: { name: string }) => x.name === 'Made-up Movers (Pty) Ltd');
+    const row = await movers();
+    const vat = row.health.deadlines.find((d: { label: string }) => /^VAT201 for /.test(d.label));
+    expect(vat.filed).toBeNull();
+    const url = `/api/practice/clients/${row.id}/filings/${vat.key}`;
+    const now = today();
+    // Only a return the list has for this client, filed by today, by someone who opens the client.
+    expect((await owner.call({ method: 'PUT', url: `/api/practice/clients/${row.id}/filings/itr12-1999`, payload: { filedOn: now } })).json().error).toMatch(/isn’t one of the returns Shap lists/);
+    expect((await owner.call({ method: 'PUT', url: `/api/practice/clients/${row.id}/filings/VAT;drop`, payload: { filedOn: now } })).statusCode).toBe(400);
+    expect((await owner.call({ method: 'PUT', url, payload: { filedOn: addDays(now, 1) } })).json().error).toMatch(/can’t be after today/);
+    expect((await site.call({ method: 'PUT', url, payload: { filedOn: now } })).statusCode).toBe(403);
+    await env.sql`update users set access_add = '{practice.clients}' where id = ${siteId}`;
+    expect((await site.call({ method: 'PUT', url, payload: { filedOn: now } })).statusCode).toBe(403); // not given this client
+    expect((await site.call({ method: 'DELETE', url })).statusCode).toBe(403);
+    await env.sql`update users set access_add = '{}' where id = ${siteId}`;
+    await owner.post(url, { filedOn: now, reference: 'EF-000123 (made up)', note: 'Nil return' }, 'PUT');
+    expect((await movers()).health.deadlines.find((d: { key: string }) => d.key === vat.key).filed).toEqual({ filedOn: now, reference: 'EF-000123 (made up)', filedBy: 'Owner', note: 'Nil return' });
+    // Marked again: changed, still one record.
+    await owner.post(url, { filedOn: now, reference: 'EF-000124 (made up)', filedBy: 'A Bookkeeper (made up)' }, 'PUT');
+    expect((await movers()).health.deadlines.find((d: { key: string }) => d.key === vat.key).filed).toMatchObject({ reference: 'EF-000124 (made up)', filedBy: 'A Bookkeeper (made up)', note: '' });
+    const [n] = await env.sql<{ n: number }[]>`select count(*)::int as n from practice_filings where client_id = ${row.id}`;
+    expect(n!.n).toBe(1);
+    // Undone: not filed again, and both in the audit log.
+    await owner.post(url, {}, 'DELETE');
+    expect((await movers()).health.deadlines.find((d: { key: string }) => d.key === vat.key).filed).toBeNull();
+    expect((await owner.call({ method: 'DELETE', url })).statusCode).toBe(404);
+    const log = await env.sql<{ action: string; details: { reference: string } }[]>`select action, details from audit_log where entity = 'practice_filing' order by id`;
+    expect(log.map((l) => l.action)).toEqual(['filed', 'filed', 'unfiled']);
+    expect(log[2]!.details.reference).toBe('EF-000124 (made up)');
   });
 
   it('adds clients and gives them out only for those who manage the practice', async () => {

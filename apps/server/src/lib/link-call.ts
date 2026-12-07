@@ -1,6 +1,7 @@
 /**
- * Shap Accountant asking a linked client's own Shap for something (modules/links.ts there): the
- * only requests a practice's server makes to an address someone typed in (.github/hosts.json).
+ * Shap Accountant asking a linked client's own Shap for something (modules/links.ts there), and a
+ * practice's Shap asking its Sorted for the patients' side of the books (modules/sorted.ts): the
+ * only requests Shap makes to an address someone pasted in (.github/hosts.json).
  *
  * So it only goes where a client's Shap could be: https, to a public address (a name that resolves
  * to a private, loopback or link-local address is refused at connect time, so a name can't be
@@ -127,8 +128,29 @@ export class LinkError extends Error {
   }
 }
 
+/** Who's asked, and who asks, in the words of what goes wrong; and how the credential goes. */
+export interface LinkPeer {
+  /** "Their Shap", "The practice’s Sorted" (also lower-cased mid-sentence). */
+  who: string;
+  /** "Shap Accountant", "Shap". */
+  me: string;
+  /** What to say when the other side doesn't have the route at all (404). */
+  tooOld: string;
+  /** `Authorization: Bearer <credential>` as it is (Sorted), not Shap's `Bearer link.<credential>`. */
+  plainBearer?: boolean;
+  /** The largest answer read (LIMIT_BYTES unless said). */
+  limitBytes?: number;
+}
+
+/** Shap Accountant asking a client's Shap: the words every call used before Sorted. */
+export const SHAP_PEER: LinkPeer = {
+  who: 'Their Shap',
+  me: 'Shap Accountant',
+  tooOld: 'Their Shap doesn’t link to an accountant yet: it needs Shap 1.30 or later. Ask whoever runs it to update it.',
+};
+
 export interface LinkCall {
-  /** The client's Shap's address (an origin, such as https://books.example). */
+  /** The other server's address (an origin, such as https://books.example). */
   base: string;
   method: 'GET' | 'POST';
   path: string;
@@ -138,6 +160,8 @@ export interface LinkCall {
   version: string;
   /** All the time it takes (TIME_MS; less in the tests). */
   timeMs?: number;
+  /** Who's asked (SHAP_PEER unless said). */
+  peer?: LinkPeer;
 }
 
 /** Where a link may point: https (or http, and any address, where the server allows private ones). */
@@ -155,8 +179,11 @@ export function linkBaseProblem(base: string, allowPrivate: boolean): string | n
 }
 
 export async function linkCall<T>(c: LinkCall): Promise<T> {
+  const peer = c.peer ?? SHAP_PEER;
+  const who = peer.who;
+  const whoLower = who.charAt(0).toLowerCase() + who.slice(1);
   const problem = linkBaseProblem(c.base, c.allowPrivate);
-  if (problem) throw new LinkError(problem, 400, 'link_address');
+  if (problem) throw new LinkError(c.peer ? problem.replace('Their Shap', who).replace('their Shap', whoLower).replace('Shap Accountant', peer.me).replace('from Shap', `from ${who.split(' ').pop()}`) : problem, 400, 'link_address');
   const url = new URL(c.path, c.base);
   const body = c.body === undefined ? undefined : JSON.stringify(c.body);
   const lookup: RequestOptions['lookup'] = (hostname, options, callback) => {
@@ -178,9 +205,9 @@ export async function linkCall<T>(c: LinkCall): Promise<T> {
         timeout: c.timeMs ?? TIME_MS,
         headers: {
           accept: 'application/json',
-          'user-agent': `Shap/${c.version} (Shap Accountant)`,
+          'user-agent': `Shap/${c.version} (${peer.me})`,
           'x-shap-link-api': String(LINK_API),
-          ...(c.credential ? { authorization: `Bearer link.${c.credential}` } : {}),
+          ...(c.credential ? { authorization: peer.plainBearer ? `Bearer ${c.credential}` : `Bearer link.${c.credential}` } : {}),
           ...(body !== undefined ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } : {}),
         },
       },
@@ -189,7 +216,7 @@ export async function linkCall<T>(c: LinkCall): Promise<T> {
         let size = 0;
         res.on('data', (d: Buffer) => {
           size += d.length;
-          if (size > LIMIT_BYTES) req.destroy(new LinkError('Their Shap answered with more than Shap Accountant reads.', 502, 'link_answer'));
+          if (size > (peer.limitBytes ?? LIMIT_BYTES)) req.destroy(new LinkError(`${who} answered with more than ${peer.me} reads.`, 502, 'link_answer'));
           else chunks.push(d);
         });
         res.on('end', () => {
@@ -198,31 +225,31 @@ export async function linkCall<T>(c: LinkCall): Promise<T> {
           try {
             json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
           } catch {
-            return reject(new LinkError(`Their Shap answered with something Shap Accountant doesn’t read (${res.statusCode}).`, 502, 'link_answer'));
+            return reject(new LinkError(`${who} answered with something ${peer.me} doesn’t read (${res.statusCode}).`, 502, 'link_answer'));
           }
           const status = res.statusCode ?? 0;
           // A JSON object, or nothing that's read as one.
-          if (status < 300 && (json === null || typeof json !== 'object' || Array.isArray(json))) return reject(new LinkError('Their Shap answered in a way this Shap doesn’t read: one of the two may need updating.', 502, 'link_answer'));
-          if (status >= 300 && status < 400) return reject(new LinkError('Their Shap sent Shap Accountant somewhere else: ask them for the link again, from the address they use for their Shap.', 502, 'link_redirect'));
-          if (status === 404) return reject(new LinkError('Their Shap doesn’t link to an accountant yet: it needs Shap 1.30 or later. Ask whoever runs it to update it.', 502, 'link_old'));
+          if (status < 300 && (json === null || typeof json !== 'object' || Array.isArray(json))) return reject(new LinkError(`${who} answered in a way this Shap doesn’t read: one of the two may need updating.`, 502, 'link_answer'));
+          if (status >= 300 && status < 400) return reject(new LinkError(c.peer ? `${who} sent ${peer.me} somewhere else: ask for the link again, from the address it’s used at.` : 'Their Shap sent Shap Accountant somewhere else: ask them for the link again, from the address they use for their Shap.', 502, 'link_redirect'));
+          if (status === 404) return reject(new LinkError(peer.tooOld, 502, 'link_old'));
           // What their Shap says in words isn't passed on (whoever runs a server can make it say
           // anything, in Shap's name): only its code, which the practice puts in its own words.
-          if (status >= 400) return reject(new LinkError(`Their Shap refused (${status}).`, status, typeof json?.code === 'string' && /^[a-z_]{1,40}$/.test(json.code) ? json.code : undefined));
+          if (status >= 400) return reject(new LinkError(`${who} refused (${status}).`, status, typeof json?.code === 'string' && /^[a-z_]{1,40}$/.test(json.code) ? json.code : undefined));
           resolve(json as T);
         });
         res.on('error', reject);
       },
     );
     // Ten seconds for all of it, however slowly it comes (the socket's own timeout is only for silence).
-    const late = () => req.destroy(new LinkError('Their Shap didn’t answer within ten seconds. Try again later, or ask whoever runs it whether it’s up.', 504, 'link_timeout'));
+    const late = () => req.destroy(new LinkError(`${who} didn’t answer within ${c.timeMs && c.timeMs !== TIME_MS ? `${Math.round(c.timeMs / 1000)} seconds` : 'ten seconds'}. Try again later, or ask whoever runs it whether it’s up.`, 504, 'link_timeout'));
     const deadline = setTimeout(late, c.timeMs ?? TIME_MS);
     req.on('close', () => clearTimeout(deadline));
     req.on('timeout', late);
     req.on('error', (err: Error & { code?: string }) => {
       if (err instanceof LinkError) return reject(err);
-      if (err.code === 'PRIVATE_ADDRESS') return reject(new LinkError('That link points at a private address, which Shap Accountant doesn’t reach.', 400, 'link_address'));
+      if (err.code === 'PRIVATE_ADDRESS') return reject(new LinkError(`That link points at a private address, which ${peer.me} doesn’t reach.`, 400, 'link_address'));
       const why = err.code === 'ENOTFOUND' || err.code === 'EAI_AGAIN' ? 'no such address' : err.code === 'ECONNREFUSED' ? 'nothing answered there' : /CERT|SSL|TLS/i.test(err.code ?? err.message) ? 'its https certificate wasn’t one Shap trusts' : 'no answer';
-      reject(new LinkError(`Couldn’t reach their Shap at ${url.host} (${why}). Check the link, or try again later.`, 502, 'link_unreachable'));
+      reject(new LinkError(`Couldn’t reach ${whoLower} at ${url.host} (${why}). Check the link, or try again later.`, 502, 'link_unreachable'));
     });
     if (body !== undefined) req.write(body);
     req.end();
