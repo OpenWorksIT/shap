@@ -496,6 +496,51 @@ export const taxEstimateInput = z.object({
 });
 
 // ---------------------------------------------------------------- payroll and dividends
+/** An address as SARS's e@syFile file takes it (packages/shared easyfile.ts). */
+export const sarsAddressInput = z.object({
+  unit: text(8).default(''),
+  complex: text(26).default(''),
+  streetNo: text(8).default(''),
+  street: text(26).default(''),
+  suburb: text(33).default(''),
+  city: text(21).default(''),
+  postalCode: text(10).default(''),
+  country: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, 'Two letters, like ZA').default('ZA'),
+});
+
+/** The employer's details for the e@syFile file: the contact person, SIC7 code and street address. */
+export const sarsEmployerInput = z.object({
+  contactFirstName: text(50).default(''),
+  contactSurname: text(50).default(''),
+  contactPosition: text(50).default(''),
+  businessTel: text(20).default(''),
+  cell: text(20).default(''),
+  email: z.string().trim().max(70).default(''),
+  sic7: z.string().trim().regex(/^(\d{5})?$/, 'A SIC7 code is five digits').default(''),
+  address: sarsAddressInput.prefault({}),
+});
+export type SarsEmployerInput = z.infer<typeof sarsEmployerInput>;
+
+/** An employee's details for their tax certificate in the e@syFile file. */
+export const employeeTaxDetailsInput = z.object({
+  surname: text(120).default(''),
+  firstNames: text(90).default(''),
+  /** For a passport (an ID number has the date of birth in it). */
+  passportCountry: z.string().trim().toUpperCase().regex(/^([A-Z]{3})?$/, 'Three letters, like ZWE').default(''),
+  birthDate: isoDate.nullable().default(null),
+  cell: text(20).default(''),
+  email: z.string().trim().max(70).default(''),
+  residential: sarsAddressInput.prefault({}),
+  /** 0 not paid by EFT, 1 current, 2 savings, 3 transmission, 4 bond, 5 credit card, 6 subscription share, 7 foreign. */
+  bankType: z.number().int().min(0).max(7).nullable().default(null),
+  bankNumber: z.string().trim().regex(/^\d{0,16}$/, 'Digits only').default(''),
+  bankBranch: z.string().trim().regex(/^(\d{6})?$/, 'A branch code is six digits').default(''),
+  bankName: text(50).default(''),
+  bankHolder: text(49).default(''),
+  bankRelationship: z.number().int().min(1).max(3).nullable().default(null),
+});
+export type EmployeeTaxDetailsInput = z.infer<typeof employeeTaxDetailsInput>;
+
 export const employeeInput = z.object({
   name: text(120).min(1, 'Give the employee’s name'),
   /** The 13-digit ID number (or a passport number): needed on the IRP5. */
@@ -521,6 +566,8 @@ export const employeeInput = z.object({
   leaveOpeningAnnual: z.number().min(-366).max(366).default(0),
   leaveOpeningSick: z.number().min(0).max(366).default(0),
   leaveOpeningFamily: z.number().min(0).max(30).default(0),
+  /** For their tax certificate (e@syFile): left as it is when not sent. */
+  taxDetails: employeeTaxDetailsInput.optional(),
 });
 /** What's wrong with an employee's leave terms: less annual leave than the BCEA's three weeks (s20(2)), or records starting before they did. */
 export function employeeLeaveProblem(e: { leaveDaysPerWeek: number; annualLeaveDays: number | null; leaveFrom: string | null; startDate: string }): string | null {
@@ -588,6 +635,25 @@ export const dividendInput = z.object({
   sourceId: uuid.nullable().default(null),
   note: text(300).default(''),
 });
+
+/** What SARS's statements of account are kept for: VAT, PAYE (the employer's statement, EMPSA) and income tax. */
+export const SARS_STATEMENT_KINDS = ['vat', 'paye', 'income_tax'] as const;
+export type SarsStatementKind = (typeof SARS_STATEMENT_KINDS)[number];
+export const SARS_STATEMENT_WORDS: Record<SarsStatementKind, string> = { vat: 'VAT', paye: 'PAYE, UIF and SDL (EMPSA)', income_tax: 'Income tax' };
+
+/**
+ * A SARS statement of account, as read off eFiling: its date, the balance it shows (owed to SARS;
+ * a credit SARS owes, negative) and the last period on it (a VAT period's last day, a PAYE month's
+ * last day, a year of assessment's last day).
+ */
+export const sarsStatementInput = z.object({
+  kind: z.enum(SARS_STATEMENT_KINDS),
+  statementDate: isoDate,
+  balanceCents: cents,
+  lastPeriod: isoDate,
+  note: text(300).default(''),
+});
+export type SarsStatementInput = z.infer<typeof sarsStatementInput>;
 
 export const sarsPaymentInput = z.object({
   /** EMP201 (PAYE, UIF, SDL), dividends tax, or provisional tax (IRP6: paid towards the year's income tax). */

@@ -8,6 +8,7 @@ export * from './features.js';
 export * from './access.js';
 export * from './payroll.js';
 export * from './leave.js';
+export * from './easyfile.js';
 export * from './setup.js';
 export * from './industry.js';
 export * from './exports.js';

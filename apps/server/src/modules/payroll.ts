@@ -13,7 +13,7 @@
  *     SDL owed                             Cr SDL
  *     the bank (or wherever it's paid from) Cr net pay
  */
-import { addDays, addMonths, formatDate, SDL_THRESHOLD_CENTS, compact, keptNumber, uifSarsRefFor, payeRefProblem, taxNumberProblem, idNumberProblem, sdlRefFor, dividendInput, dividendTax, financialYear, microDividendTax, dwtDue, emp201Due, employeeInput, employeeLeaveProblem, payLine, payLineInput, payRunInput, sarsPaymentInput, taxYearEnd, type AgeBand, entity, paysOutProfit, payoutWord, dailyRateCents, daysWithin, monthEnd as endOfMonth, formatDays, LEAVE_KIND_INFO } from '@shap/shared';
+import { addDays, addMonths, formatDate, SDL_THRESHOLD_CENTS, compact, sarsEmployerInput, employeeTaxDetailsInput, isSaId, birthDateFromId, employerProblems, certificateProblems, certificateNumber, easyfileText, latin1, type EasyfileEmployer, type EasyfileCertificate, keptNumber, uifSarsRefFor, payeRefProblem, taxNumberProblem, idNumberProblem, sdlRefFor, dividendInput, dividendTax, financialYear, microDividendTax, dwtDue, emp201Due, employeeInput, employeeLeaveProblem, payLine, payLineInput, payRunInput, sarsPaymentInput, taxYearEnd, type AgeBand, entity, paysOutProfit, payoutWord, dailyRateCents, daysWithin, monthEnd as endOfMonth, formatDays, LEAVE_KIND_INFO } from '@shap/shared';
 import PDFDocument from 'pdfkit';
 import { z } from 'zod';
 import { can, requireAccess, requireRole, userOrThrow } from '../auth.js';
@@ -249,11 +249,11 @@ export async function emp501(db: Db, taxYear: number, kind: 'interim' | 'annual'
     )
     select m.*, coalesce((select sum(p.amount_cents) from sars_payments p where p.kind = 'emp201' and p.period = m.period), 0)::bigint as paid_cents
     from m order by m.period`;
-  const people = await db<{ id: string; name: string; idNumber: string; taxNumber: string; startDate: string; endDate: string | null; salary: number; overtime: number; commission: number; bonus: number; gross: number; paye: number; uif: number; sdl: number; first: string; last: string }[]>`
+  const people = await db<{ id: string; name: string; idNumber: string; taxNumber: string; startDate: string; endDate: string | null; salary: number; overtime: number; commission: number; bonus: number; gross: number; paye: number; uif: number; sdl: number; first: string; last: string; runs: number }[]>`
     select e.id, e.name, e.id_number, e.tax_number, e.start_date, e.end_date,
       sum(l.salary_cents - l.unpaid_leave_cents)::bigint as salary, sum(l.overtime_cents)::bigint as overtime, sum(l.commission_cents)::bigint as commission, sum(l.extra_cents + l.leave_paid_out_cents)::bigint as bonus,
       sum(l.gross_cents)::bigint as gross, sum(l.paye_cents)::bigint as paye, sum(l.uif_employee_cents + l.uif_employer_cents)::bigint as uif, sum(l.sdl_cents)::bigint as sdl,
-      min(r.pay_date)::text as first, max(r.pay_date)::text as last
+      min(r.pay_date)::text as first, max(r.pay_date)::text as last, count(distinct r.period)::int as runs
     from pay_lines l join pay_runs r on r.id = l.run_id join employees e on e.id = l.employee_id
     where r.status = 'final' and r.pay_date between ${from}::date and ${to}::date
     group by e.id order by e.name`;
@@ -276,7 +276,7 @@ export async function emp501(db: Db, taxYear: number, kind: 'interim' | 'annual'
       !p.idNumber ? 'No ID or passport number' : idNumberProblem(p.idNumber),
     ].filter(Boolean) as string[];
     // An IRP5 when tax was taken off; an IT3(a) when none was.
-    return { id: p.id, name: p.name, idNumber: p.idNumber, taxNumber: p.taxNumber, certificate: n(p.paye) > 0 ? ('IRP5' as const) : ('IT3(a)' as const), periodFrom: p.startDate > from ? p.startDate : from, periodTo: p.endDate && p.endDate < to ? p.endDate : to, codes, problems };
+    return { id: p.id, name: p.name, idNumber: p.idNumber, taxNumber: p.taxNumber, certificate: n(p.paye) > 0 ? ('IRP5' as const) : ('IT3(a)' as const), periodFrom: p.startDate > from ? p.startDate : from, periodTo: p.endDate && p.endDate < to ? p.endDate : to, endDate: p.endDate, runs: n(p.runs), codes, problems };
   });
   const declared = months.reduce((t, m) => ({ paye: t.paye + n(m.payeCents), uif: t.uif + n(m.uifCents), sdl: t.sdl + n(m.sdlCents), paid: t.paid + n(m.paidCents) }), { paye: 0, uif: 0, sdl: 0, paid: 0 });
   const certified = employees.reduce((t, e) => ({ paye: t.paye + e.codes[4102], uif: t.uif + e.codes[4141], sdl: t.sdl + e.codes[4142] }), { paye: 0, uif: 0, sdl: 0 });
@@ -304,6 +304,74 @@ export async function emp501(db: Db, taxYear: number, kind: 'interim' | 'annual'
 }
 
 /**
+ * The EMP501's certificates as e@syFile's import file takes them (packages/shared easyfile.ts):
+ * the employer's header from Settings and the details for SARS (Payroll → SARS), each employee's
+ * certificate from the reconciliation and their details for it, and what's missing for each.
+ * Nothing is numbered here: numbers are given when the file is made.
+ */
+export async function easyfileFor(db: Db, taxYear: number, kind: 'interim' | 'annual') {
+  const r = await emp501(db, taxYear, kind);
+  const s = await getSettings(db);
+  const [row] = await db<{ sarsEmployer: unknown }[]>`select sars_employer from settings where id`;
+  const se = sarsEmployerInput.parse(row?.sarsEmployer ?? {});
+  const uifOn = Boolean(String(s.uifRef ?? '').trim()) || r.employees.some((e) => e.codes[4141] > 0);
+  const employer: EasyfileEmployer = {
+    name: s.tradingName || s.companyName,
+    live: true,
+    payeRef: compact(s.payeRef),
+    sdlRef: s.sdl ? sdlRefFor(s.payeRef) : null,
+    uifRef: uifOn ? uifForEmp501(s.payeRef, s.uifRef) || null : null,
+    contactFirstName: se.contactFirstName,
+    contactSurname: se.contactSurname,
+    contactPosition: se.contactPosition,
+    businessTel: se.businessTel || s.phone,
+    cell: se.cell,
+    email: se.email || s.email,
+    transactionYear: taxYear,
+    period: kind === 'interim' ? `${taxYear - 1}08` : `${taxYear}02`,
+    sic7: se.sic7,
+    address: se.address,
+  };
+  const ids = r.employees.map((e) => e.id);
+  const rows = ids.length ? await db<{ id: string; taxDetails: unknown }[]>`select id, tax_details from employees where id = any(${ids}::uuid[])` : [];
+  const certificates = r.employees.map((e) => {
+    const d = employeeTaxDetailsInput.parse(rows.find((x) => x.id === e.id)?.taxDetails ?? {});
+    const sa = isSaId(e.idNumber);
+    const cert: Omit<EasyfileCertificate, 'number'> = {
+      type: e.certificate,
+      yearOfAssessment: taxYear,
+      surname: d.surname,
+      firstNames: d.firstNames,
+      idNumber: sa ? compact(e.idNumber) : undefined,
+      passportNumber: sa ? undefined : compact(e.idNumber),
+      passportCountry: sa ? undefined : d.passportCountry,
+      birthDate: (sa ? birthDateFromId(e.idNumber) : d.birthDate) ?? '',
+      taxNumber: compact(e.taxNumber) || undefined,
+      sic7: se.sic7,
+      email: d.email,
+      cell: d.cell,
+      businessTel: employer.businessTel || employer.cell || '',
+      workAddress: se.address,
+      periodFrom: e.periodFrom,
+      periodTo: e.periodTo,
+      payPeriodsInYear: 12,
+      payPeriodsWorked: e.runs,
+      residential: d.residential,
+      bank: { type: d.bankType ?? -1, number: d.bankNumber, branch: d.bankBranch, bankName: d.bankName, holder: d.bankHolder, relationship: (d.bankRelationship ?? undefined) as 1 | 2 | 3 | undefined },
+      income: { 3601: e.codes[3601], 3605: e.codes[3605], 3606: e.codes[3606], 3607: e.codes[3607] },
+      payeCents: e.codes[4102],
+      uifCents: e.codes[4141],
+      sdlCents: e.codes[4142],
+    };
+    // An interim certificate (08) for someone still employed at the end of August; a final one (02)
+    // for the year, or for someone who left by then.
+    const month: '08' | '02' = kind === 'annual' || (e.endDate && e.endDate <= r.to) ? '02' : '08';
+    return { employeeId: e.id, name: e.name, month, cert, problems: certificateProblems({ ...cert, number: '' }) };
+  });
+  return { r, employer, employerProblems: employerProblems(employer), certificates };
+}
+
+/**
  * A pay date from the month before the run's month to six months after it: one further off is
  * likely a slip of the year (it could be taxed on the wrong year's tables or go on the wrong
  * EMP201), so it's refused. Pay that really was that late is the accountant's to record.
@@ -328,7 +396,8 @@ export function registerPayrollRoutes(app: FastifyInstance, ctx: Ctx): void {
     const input = parse(employeeInput, req.body);
     const leaveProblem = employeeLeaveProblem(input);
     if (leaveProblem) throw badRequest(leaveProblem);
-    const [row] = await sql<{ id: string }[]>`insert into employees ${sql(input as never)} returning id`;
+    const { taxDetails, ...rest } = input;
+    const [row] = await sql<{ id: string }[]>`insert into employees ${sql({ ...rest, taxDetails: sql.json((taxDetails ?? {}) as never) } as never)} returning id`;
     await audit(sql, { userId: user.id, action: 'create', entity: 'employee', entityId: row!.id, ip: req.ip });
     return row;
   });
@@ -347,7 +416,9 @@ export function registerPayrollRoutes(app: FastifyInstance, ctx: Ctx): void {
     // Leave dated before a leave record is refused: the records start on or after the day they did.
     const [early] = await sql<{ d: string }[]>`select min(from_date)::text as d from leave_entries where employee_id = ${id} and not adjustment`;
     if (early?.d && early.d < input.startDate) throw badRequest(`Leave is recorded from ${formatDate(early.d, 'long')}, before that start date: change or remove that leave first`);
-    const r = await sql`update employees set ${sql(input as never)} where id = ${id}`;
+    // Their details for the tax certificate are changed only when they're sent.
+    const { taxDetails, ...rest } = input;
+    const r = await sql`update employees set ${sql({ ...rest, ...(taxDetails ? { taxDetails: sql.json(taxDetails as never) } : {}) } as never)} where id = ${id}`;
     if (!r.count) throw notFound('Employee');
     // Draft pay runs pick up the change.
     await sql.begin(async (tx) => recomputeDrafts(tx, id));
@@ -650,7 +721,57 @@ export function registerPayrollRoutes(app: FastifyInstance, ctx: Ctx): void {
         ),
       );
     }
-    return r;
+    const ef = await easyfileFor(sql, year, qy.kind);
+    return { ...r, easyfile: { employer: ef.employerProblems, employees: ef.certificates.map((c) => ({ id: c.employeeId, problems: c.problems })) } };
+  });
+
+  /**
+   * The e@syFile import file: refused, saying what's missing, until every certificate can be made.
+   * Each certificate's number is given once (kept for the same employee and reconciliation) and the
+   * download is in the audit log: the file carries ID, tax and bank account numbers.
+   */
+  app.get('/api/payroll/emp501/easyfile', { preHandler: requireAccess('payroll.run'), config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const user = userOrThrow(req);
+    const qy = parse(z.object({ year: z.coerce.number().int().min(2000).max(2100), kind: z.enum(['interim', 'annual']), test: z.enum(['0', '1']).default('0') }), req.query);
+    const ef = await easyfileFor(sql, qy.year, qy.kind);
+    const missing = [...ef.employerProblems, ...ef.certificates.flatMap((c) => c.problems.map((p) => `${c.name}: ${p}`))];
+    if (missing.length) throw badRequest(`The e@syFile file needs: ${missing.slice(0, 6).join('; ')}${missing.length > 6 ? `; and ${missing.length - 6} more` : ''}.`);
+    if (!ef.certificates.length) throw badRequest('No final pay runs in this period: there are no certificates to put in a file.');
+    const numbered = await sql.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtext('shap:tax_certificates'))`;
+      const out: EasyfileCertificate[] = [];
+      for (const c of ef.certificates) {
+        const [had] = await tx<{ number: string }[]>`select number from tax_certificates where employee_id = ${c.employeeId} and transaction_year = ${qy.year} and month = ${c.month}`;
+        let number = had?.number;
+        if (!number) {
+          const [n] = await tx<{ n: string }[]>`select coalesce(max(substr(number, 17)::bigint), 0) + 1 as n from tax_certificates`;
+          number = certificateNumber(ef.employer.payeRef, qy.year, c.month, Number(n!.n));
+          await tx`insert into tax_certificates (employee_id, transaction_year, month, number) values (${c.employeeId}, ${qy.year}, ${c.month}, ${number})`;
+        }
+        out.push({ ...c.cert, number });
+      }
+      return out;
+    });
+    const text = easyfileText({ ...ef.employer, live: qy.test !== '1' }, numbered);
+    await audit(sql, { userId: user.id, action: 'export', entity: 'easyfile', entityId: null, ip: req.ip, details: { taxYear: qy.year, kind: qy.kind, certificates: numbered.length, test: qy.test === '1' } });
+    reply.header('content-type', 'text/csv; charset=iso-8859-1');
+    reply.header('content-disposition', `attachment; filename="PAYE-${ef.employer.payeRef}-${ef.employer.period}${qy.test === '1' ? '-TEST' : ''}.csv"`);
+    return reply.send(Buffer.from(latin1(text)));
+  });
+
+  /** The employer's details for the e@syFile file (the rest comes from Settings → Company). */
+  app.get('/api/payroll/sars-employer', { preHandler: requireAccess('payroll.view') }, async () => {
+    const s = await getSettings(sql);
+    const [row] = await sql<{ sarsEmployer: unknown }[]>`select sars_employer from settings where id`;
+    return { details: sarsEmployerInput.parse(row?.sarsEmployer ?? {}), fallback: { businessTel: s.phone, email: s.email, address: s.address } };
+  });
+
+  app.put('/api/payroll/sars-employer', { preHandler: requireAccess('payroll.run') }, async (req) => {
+    const user = userOrThrow(req);
+    const input = parse(sarsEmployerInput, req.body);
+    await sql`update settings set sars_employer = ${sql.json(input as never)} where id`;
+    await audit(sql, { userId: user.id, action: 'update', entity: 'sars_employer', entityId: null, ip: req.ip });
+    return { ok: true };
   });
 
   // ---------------------------------------------------------------- dividends

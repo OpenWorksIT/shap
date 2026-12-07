@@ -33,6 +33,9 @@ Started in November 2026 from the gaps people named, less what Shap already does
 | --- | --- | --- |
 | Leave balances in payroll, for every kind of leave | Medium | The BCEA's annual, sick and family responsibility leave in their own cycles, maternity, parental, adoption and commissioning parental leave, and unpaid or other leave the business gives: taken and owed, shown on the payslip, and the annual leave pay owed at the year end as a liability in the books (a short-term compensated absence under the IFRS for SMEs) |
 | The iPhone app for Shap Pocket | Medium | Built and with Apple for review: the iOS build runs in CI and goes to TestFlight |
+| The EMP501's certificates as e@syFile Employer's import file (Shap and Pocket) | Medium | The EMP501's figures are there; SARS's BRS sets the layout and codes, and the employer's and each employee's details SARS asks for are new. Built on develop (docs/SARS.md) |
+| SARS's statements of account beside the books (Shap and Pocket), and the forecast taking what's owed from them (Shap) | Medium | Typed in for now: SARS doesn't publish the statement's layout, so reading eFiling's file waits for samples. Built on develop |
+| Returns marked as filed on Shap Accountant's client list | Low | The returns are there; the day, the reference and who filed it are the practice's own record. Built on develop (docs/ACCOUNTANT.md) |
 
 ## Next
 
@@ -54,10 +57,10 @@ Started in November 2026 from the gaps people named, less what Shap already does
 | Manufacturing: bills of materials and production runs | High | Work in progress and the cost of what's made, on top of the stock model |
 | Syncing Shap Pocket between devices | High | Pocket has no server, and nothing personal leaves the phone without the owner's yes: syncing needs a way that keeps that (the owner's own Shap, or encrypted end to end) and merges two phones' books |
 | Group reporting for related companies | High | Consolidating companies that each have their own database, and taking out what they sell each other |
+| Filing returns straight to SARS from Shap Accountant, for a practice's clients | High | Being considered, on hold until OpenWorks IT has a non-profit company (NPC) to run it. Until then Shap prepares the figures and files (the EMP501 file for e@syFile) and the practice files them |
 
 ## Not planned, and why
 
 | What | Why |
 | --- | --- |
 | Live bank feeds | They usually go through paid third parties or an agreement with each bank, and the bank data would pass through someone else. That goes against Shap being free and the books being in the owner's hands. Importing the statement file does the same job |
-| Filing returns on SARS eFiling for the business | Shap prepares the figures and exports; the owner or their tax practitioner files them. Filing on someone's behalf would make OpenWorks IT part of their tax affairs, which a free tool shouldn't be: OpenWorks IT aren't accountants or tax practitioners |

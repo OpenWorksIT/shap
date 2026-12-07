@@ -17,7 +17,7 @@ import { createReadStream, existsSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { ACCOUNTANT_TERMS_URL, ACCOUNTANT_TERMS_VERSION, BUSINESS_TYPES, deadlinesFor, featureOn, isTask, LEVELS, plainName, PRACTICE_OWN_SERVER, PRACTICE_TERMS_TICK, readLink, SERVER_NOT_MANAGED, teamInput, TERMS_URL, TERMS_VERSION, VAT_CATEGORIES, withNeeds, type DeadlineInputs, type Level } from '@shap/shared';
+import { ACCOUNTANT_TERMS_URL, ACCOUNTANT_TERMS_VERSION, BUSINESS_TYPES, deadlinesFor, isoDate, featureOn, isTask, LEVELS, plainName, PRACTICE_OWN_SERVER, PRACTICE_TERMS_TICK, readLink, SERVER_NOT_MANAGED, teamInput, TERMS_URL, TERMS_VERSION, VAT_CATEGORIES, withNeeds, type DeadlineInputs, type Level } from '@shap/shared';
 import { z } from 'zod';
 import { browserName, can, checkNewPassword, CLIENT_COOKIE, confirmPassword, CLIENT_SESSION_COOKIE, createUser, loadUser, requireAccess, requireRole, SESSION_COOKIE, userOrThrow, type AuthUser } from '../auth.js';
 import type { Ctx } from '../context.js';
@@ -64,6 +64,14 @@ export const TEST_SERVER_CLIENTS = 10;
 
 const CLOSED = 'Those books are no longer open here: go back to the practice (Practice, in the menu) and open them again.';
 const NOT_GIVEN = 'You haven’t been given this client: ask whoever runs the practice’s Shap.';
+
+/** A return marked as filed: the day, the reference it was given, who filed it and a note. */
+const filingInput = z.object({
+  filedOn: isoDate,
+  reference: z.string().trim().max(60, 'The reference is at most 60 characters').default(''),
+  filedBy: z.string().trim().max(120).default(''),
+  note: z.string().trim().max(500).default(''),
+});
 
 export interface ClientRow {
   id: string;
@@ -455,6 +463,15 @@ export function registerPracticeRoutes(app: FastifyInstance, ctx: Ctx): void {
     const people = manages ? await real<{ id: string; name: string; email: string; role: string }[]>`select id, name, email, role from users where active and role = 'staff' order by lower(name)` : [];
     const access = manages ? await real<{ clientId: string; userId: string; level: Level }[]>`select client_id, user_id, level from practice_access` : [];
     const now = today();
+    // The returns marked as filed (the practice's own record of them).
+    const filings = mine.length
+      ? await real<{ clientId: string; deadlineKey: string; filedOn: string; reference: string; filedBy: string; note: string }[]>`
+          select client_id, deadline_key, filed_on::text, reference, filed_by, note from practice_filings where client_id = any(${mine.map((r) => r.id)}::uuid[])`
+      : [];
+    const filedFor = (clientId: string, key: string) => {
+      const f = filings.find((x) => x.clientId === clientId && x.deadlineKey === key);
+      return f ? { filedOn: f.filedOn, reference: f.reference, filedBy: f.filedBy, note: f.note } : null;
+    };
     // Each client's engagement letters and its latest ended year's working papers (working-papers.ts).
     const yearOf = (id: string) => {
       const m = mine.find((r) => r.id === id)?.health?.deadlineInputs?.fyEndMonth;
@@ -476,7 +493,7 @@ export function registerPracticeRoutes(app: FastifyInstance, ctx: Ctx): void {
         linked: r.kind === 'linked' ? { host: r.linkUrl ? new URL(r.linkUrl).host : '', level: r.linkLevel, unlinked: !r.linkCredential } : null,
         level: user.role === 'owner' ? 'books' : r.level,
         // The returns are worked out again for today, so a date moves to past by itself.
-        health: r.health ? { ...r.health, deadlines: r.health.deadlineInputs ? deadlinesFor(r.health.deadlineInputs, now) : [] } : null,
+        health: r.health ? { ...r.health, deadlines: r.health.deadlineInputs ? deadlinesFor(r.health.deadlineInputs, now).map((d) => ({ ...d, filed: filedFor(r.id, d.key) })) : [] } : null,
         healthAt: r.healthAt,
         access: access.filter((a) => a.clientId === r.id).map((a) => ({ userId: a.userId, level: a.level })),
         papers: papers.get(r.id) ?? null,
@@ -737,6 +754,47 @@ export function registerPracticeRoutes(app: FastifyInstance, ctx: Ctx): void {
     const health = await refreshHealth(c.id, await ownBooks(dbName));
     if (!health) throw badRequest('Shap’s checks couldn’t run on this client’s books. Open them and look, or let us know: tap Feedback, then Bug found.');
     return { health: { ...health, deadlines: health.deadlineInputs ? deadlinesFor(health.deadlineInputs, today()) : [] } };
+  });
+
+  /**
+   * A return on the client list marked as filed: the day, the reference SARS (or CIPC, or the Fund)
+   * gave, and who filed it. The practice's own record: Shap files nothing and can't see what was
+   * filed. Whoever was given the client, or manages the clients, marks it (or undoes it).
+   */
+  const filingClient = async (req: FastifyRequest) => {
+    const user = userOrThrow(req);
+    await assertOn();
+    const { id, key } = parse(z.object({ id: z.string(), key: z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/, 'Not a return Shap lists') }), req.params);
+    const c = await clientOr404(id);
+    if (!(await levelFor(real, user, c.id)) && !can(user, 'practice.manage')) throw forbidden(NOT_GIVEN);
+    return { user, c, key };
+  };
+  app.put('/api/practice/clients/:id/filings/:key', { ...view, config: limit(30) }, async (req) => {
+    const { user, c, key } = await filingClient(req);
+    if (c.archivedAt) throw badRequest('That client is archived');
+    const input = parse(filingInput, req.body);
+    const now = today();
+    if (input.filedOn > now) throw badRequest('The day it was filed can’t be after today.');
+    // Only a return the list shows for this client (worked out as it is, over a wider window).
+    const d = c.health?.deadlineInputs ? deadlinesFor(c.health.deadlineInputs, now, 400).find((x) => x.key === key) : undefined;
+    if (!d) throw badRequest('That isn’t one of the returns Shap lists for this client. Run the checks on it, then try again.');
+    const filedBy = input.filedBy || user.name;
+    const [row] = await real<{ id: string }[]>`
+      insert into practice_filings (client_id, deadline_key, label, due, filed_on, reference, filed_by, note, recorded_by)
+      values (${c.id}, ${key}, ${d.label}, ${d.due}, ${input.filedOn}, ${input.reference}, ${filedBy}, ${input.note}, ${user.id})
+      on conflict (client_id, deadline_key) do update set label = excluded.label, due = excluded.due, filed_on = excluded.filed_on, reference = excluded.reference,
+        filed_by = excluded.filed_by, note = excluded.note, recorded_by = excluded.recorded_by, recorded_at = now()
+      returning id`;
+    await audit(real, { userId: user.id, action: 'filed', entity: 'practice_filing', entityId: row!.id, ip: req.ip, details: { client: c.name, return: d.label, due: d.due, filedOn: input.filedOn, reference: input.reference, filedBy } });
+    return { filed: { filedOn: input.filedOn, reference: input.reference, filedBy, note: input.note } };
+  });
+  app.delete('/api/practice/clients/:id/filings/:key', { ...view, config: limit(30) }, async (req) => {
+    const { user, c, key } = await filingClient(req);
+    const [was] = await real<{ id: string; label: string; filedOn: string; reference: string }[]>`
+      delete from practice_filings where client_id = ${c.id} and deadline_key = ${key} returning id, label, filed_on::text, reference`;
+    if (!was) throw notFound('That return isn’t marked as filed');
+    await audit(real, { userId: user.id, action: 'unfiled', entity: 'practice_filing', entityId: was.id, ip: req.ip, details: { client: c.name, return: was.label, filedOn: was.filedOn, reference: was.reference } });
+    return { ok: true };
   });
 
   /** Who in the practice opens this client, and how. */

@@ -31,6 +31,27 @@ entries newer than the version you're running before you update.
   say when it's missing or the records have changed since. It isn't deductible until paid (s7B):
   the tax pack and the statements' tax estimate add the year's increase back. Figures from the leave
   records, for you and your accountant to check: Shap isn't a labour adviser. docs/LEAVE.md.
+- **The EMP501's certificates as a file for e@syFile.** Payroll → SARS → EMP501: once the details
+  SARS asks for are in (yours under "Your details for SARS": the contact person, the SIC7 code and
+  the street address; each employee's under Employees, "For their tax certificate": names, date of
+  birth for a passport, home address and how they're paid), "The e@syFile file" makes the
+  certificates (IRP5, or IT3(a) when no tax was taken off) in the layout e@syFile Employer imports
+  (SARS's PAYE Employer Reconciliation BRS, version 25), instead of typing each one in. Until then
+  it says what's missing. Each certificate keeps its number when the file is made again. You import
+  it into e@syFile, check it there and submit the EMP501: Shap files nothing. The download is in
+  the audit log. docs/SARS.md.
+- **SARS's statements of account beside the books.** Accounts → SARS statements: type in the
+  balance on a VAT, PAYE (EMPSA) or income tax statement from eFiling, its date and the last period
+  on it, and Shap shows what the books have for the same day and periods, and the difference, with
+  where to look (a return filed with other figures, interest or a penalty, a payment SARS hasn't
+  allocated). The cash-flow forecast then takes what's owed from SARS's figure, less what's been
+  paid since, for six months after the statement, instead of working out set-offs; income tax
+  owing on SARS's statement is in the forecast too. Typed in for now: reading eFiling's file waits
+  for samples of it. docs/SARS.md.
+- **Shap Accountant: returns marked as filed.** On the client list, mark a return as filed: the
+  day, SARS's (or CIPC's, or the Fund's) reference, who filed it and a note; undo takes it off.
+  Past returns not marked say so. The practice's own record, in its audit log: Shap files nothing.
+  docs/ACCOUNTANT.md.
 - **What 1.33's audit noted, put right:**
   - The forecast's VAT: a refund that came in during the last period for an older one is taken
     against the older period only, never against the last period's or this one's (it could

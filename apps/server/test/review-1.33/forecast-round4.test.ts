@@ -344,7 +344,8 @@ describe('the forecast’s VAT on a busy year (security, fourth round)', () => {
     // Freshly put in (the planner's counts not yet updated): a look-up per line took 20 s or more here.
     expect(Date.now() - t).toBeLessThan(3000);
     expect(f.items.some((x) => x.kind === 'vat')).toBe(false);
-    const src = readFileSync(join(__dirname, '..', '..', 'src', 'modules', 'forecast.ts'), 'utf8');
+    // (The VAT lines' query is lib/vat-entries.ts's: SARS's statements read them too.)
+    const src = readFileSync(join(__dirname, '..', '..', 'src', 'lib', 'vat-entries.ts'), 'utf8');
     expect(src).toMatch(/window w as \(partition by l\.source, l\.source_id, l\.date\)/);
     expect(src).not.toMatch(/where m\.source = l\.source and m\.source_id = l\.source_id/);
   });

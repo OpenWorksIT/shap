@@ -31,6 +31,7 @@ import { readFileSync } from 'node:fs';
 import { registerMonthlyRoutes } from './modules/monthly.js';
 import { registerDashboardRoutes } from './modules/dashboard.js';
 import { registerForecastRoutes } from './modules/forecast.js';
+import { registerSarsStatementRoutes } from './modules/sars-statements.js';
 import { registerBudgetRoutes } from './modules/budgets.js';
 import { registerDocumentRoutes } from './modules/documents.js';
 import { registerImportRoutes } from './modules/import/routes.js';
@@ -276,6 +277,7 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
   registerSettingsRoutes(app, ctx);
   registerDashboardRoutes(app, ctx);
   registerForecastRoutes(app, ctx);
+  registerSarsStatementRoutes(app, ctx);
   registerBudgetRoutes(app, ctx);
   registerClientRoutes(app, ctx);
   registerProjectRoutes(app, ctx);

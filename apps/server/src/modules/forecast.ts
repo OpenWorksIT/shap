@@ -7,6 +7,8 @@ import { bills } from './bills.js';
 import { cashPosition, type CashPosition } from './dashboard.js';
 import { payrollAttention } from './payroll.js';
 import { findRecurring, recurringKey } from './recurring.js';
+import { vatEntries } from '../lib/vat-entries.js';
+import { latestStatement } from '../lib/sars-statements.js';
 
 type Db = Ctx['sql'];
 
@@ -21,7 +23,7 @@ export interface ForecastItem {
   label: string;
   /** Money in positive, money out negative. */
   cents: number;
-  kind: 'invoice' | 'overdue_invoice' | 'bill' | 'overdue_bill' | 'booked' | 'payroll' | 'emp201' | 'dwt' | 'wages_owed' | 'dividends' | 'day_wages' | 'vat' | 'monthly_cost';
+  kind: 'invoice' | 'overdue_invoice' | 'bill' | 'overdue_bill' | 'booked' | 'payroll' | 'emp201' | 'dwt' | 'wages_owed' | 'dividends' | 'day_wages' | 'vat' | 'income_tax' | 'monthly_cost';
 }
 
 export interface Forecast {
@@ -51,9 +53,11 @@ const dayOf = (m: string, day: number) => `${m.slice(0, 8)}${String(Math.min(day
  * then each week's money in (invoices, on their due dates) and out (supplier bills on theirs, what's
  * already in the books for a day to come, salaries on the usual pay day and the EMP201 after them,
  * dividends tax and wages owed, casual workers' day wages at their recent weekly average, the VAT on
- * its VAT201, and the monthly costs that come every month). It's an estimate: clients pay late,
- * sales not made yet and costs not in the books aren't in it, and provisional and turnover tax,
- * card and loan repayments aren't either. Overdue invoices and bills are put in this week, as if
+ * its VAT201, and the monthly costs that come every month). With a recent SARS statement of account
+ * (lib/sars-statements.ts), what SARS showed owing for VAT, PAYE or income tax, less what's been paid
+ * since, instead of what the books work out. It's an estimate: clients pay late,
+ * sales not made yet and costs not in the books aren't in it, and provisional and turnover tax
+ * (but what SARS's statement shows owing), card and loan repayments aren't either. Overdue invoices and bills are put in this week, as if
  * settled now, except invoices more than 90 days overdue, which are shown apart.
  */
 export async function cashForecast(db: Db, now = today(), opts: { people?: boolean } = {}): Promise<Forecast> {
@@ -185,9 +189,20 @@ export async function cashForecast(db: Db, now = today(), opts: { people?: boole
   // paid now; less owed (an EMP201 paid by a journal, or a refund SARS set off against it) comes
   // off them, oldest first, as the wages and dividends owed do.
   // (Payments dated beyond the forecast's weeks aren't in them: what they pay is still owed here.)
+  // SARS's own employer statement (EMPSA), when there's a recent one: what it showed owing for the
+  // months to its last, less what was paid for them since, replaces those months' EMP201s, and what
+  // the books owe beyond the pay runs (SARS's figure has it).
+  const payeStatement = await latestStatement(db, 'paye', now);
+  if (payeStatement) {
+    const M = payeStatement.lastPeriod.slice(0, 7);
+    const [p] = await db<{ c: string }[]>`select coalesce(sum(amount_cents), 0)::bigint as c from sars_payments where kind = 'emp201' and period <= ${M} and date > ${payeStatement.statementDate}::date and date <= ${end}::date`;
+    const left = Math.max(0, payeStatement.balanceCents - Number(p!.c));
+    add(emp201Due(M) > now ? emp201Due(M) : now, `PAYE, UIF and SDL owing on SARS’s statement of ${formatDate(payeStatement.statementDate)}, for the months to ${monthWords(M)}${Number(p!.c) ? ', less what’s been paid for them since' : ''} (EMP201${emp201Due(M) > now ? '' : ', as if paid now'})`, -left, 'emp201');
+    for (let i = owed.length - 1; i >= 0; i--) if (owed[i]!.kind === 'emp201' && owed[i]!.period <= M) owed.splice(i, 1);
+  }
   const [sarsPayroll] = await db<{ owed: number }[]>`select coalesce(-sum(l.amount_cents) filter (where l.amount_cents < 0 or l.date <= ${end}::date), 0)::bigint as owed from ledger_totals l join accounts a on a.id = l.account_id where a.system_key in ('paye_payable', 'uif_payable', 'sdl_payable')`;
   const listed = owed.filter((d) => d.kind === 'emp201').reduce((s, d) => s + Number(d.owingCents), 0);
-  const beyondRuns = Number(sarsPayroll!.owed) - listed;
+  const beyondRuns = payeStatement ? 0 : Number(sarsPayroll!.owed) - listed;
   let paidByHand = Math.max(0, -beyondRuns);
   // Dividends tax the books show paid beyond the DTR01s listed (a journal by hand): off them too.
   const [dwtBooks] = await db<{ owed: number }[]>`select coalesce(-sum(l.amount_cents) filter (where l.amount_cents < 0 or l.date <= ${end}::date), 0)::bigint as owed from ledger_totals l join accounts a on a.id = l.account_id where a.system_key = 'dwt_payable'`;
@@ -212,6 +227,15 @@ export async function cashForecast(db: Db, now = today(), opts: { people?: boole
   const listedDwt = owed.filter((d) => d.kind === 'dwt').reduce((s, d) => s + Number(d.owingCents), 0);
   const dwtBeyond = Number(dwtBooks!.owed) - listedDwt;
   if (dwtBeyond > 0) add(now, `${listedDwt > 0 ? 'Other dividends tax' : 'Dividends tax'} owed in the books (a journal, balances brought in, or a payment dated after these weeks), as if paid now`, -dwtBeyond, 'dwt');
+
+  // Income tax isn't in the forecast, but what SARS's recent statement showed owing is, less the
+  // provisional tax (IRP6) paid since: this week, as if paid now.
+  const taxStatement = await latestStatement(db, 'income_tax', now);
+  if (taxStatement && taxStatement.balanceCents > 0) {
+    const [p] = await db<{ c: string }[]>`select coalesce(sum(amount_cents), 0)::bigint as c from sars_payments where kind = 'irp6' and date > ${taxStatement.statementDate}::date and date <= ${end}::date`;
+    const left = Math.max(0, taxStatement.balanceCents - Number(p!.c));
+    add(now, `Income tax owing on SARS’s statement of ${formatDate(taxStatement.statementDate)}${Number(p!.c) ? ', less the provisional tax paid since' : ''} (as if paid now)`, -left, 'income_tax');
+  }
 
   // Salaries: each employee in the last pay run at the middle of their last three pay lines (so a
   // bonus month isn't repeated, and someone new counts in full), while a run for the month would
@@ -289,93 +313,103 @@ export async function cashForecast(db: Db, now = today(), opts: { people?: boole
     // end or the forecast's: each VAT line, with what else its entry has on that day (one scan of
     // the ledger, however many lines: no look-up per line, nothing the planner can turn into one).
     const upTo = current.end > end ? current.end : end;
-    const entries = await db<{ t: number; date: string; payment: boolean }[]>`
-      select x.t, x.date::text, (x.money and not x.other and x.expense < abs(x.t)) as payment
-      from (
-        select l.source, l.source_id, l.date, l.amount_cents::bigint as t, a.system_key,
-          bool_or(m.is_money) over w as money,
-          bool_or(a.type not in ('expense', 'income') and coalesce(a.system_key, '') <> 'vat' and not m.is_money) over w as other,
-          coalesce(sum(abs(l.amount_cents)) filter (where a.type in ('expense', 'income') and not m.is_money) over w, 0) as expense
-        from ledger l join accounts a on a.id = l.account_id
-        cross join lateral (select coalesce(a.statement_line, '') in ('cash', 'bank_overdraft') or coalesce(a.system_key, '') in ('owner_loan', 'paye_payable', 'uif_payable', 'sdl_payable', 'income_tax_payable', 'dwt_payable')
-          or exists (select 1 from payment_sources ps where ps.account_id = a.id and ps.kind in ('bank', 'cash', 'card', 'owner')) as is_money) m
-        where l.date between ${last.start}::date and ${upTo}::date and l.source_id is not null and l.source <> 'year_end'
-        window w as (partition by l.source, l.source_id, l.date)
-      ) x
-      left join journals j on x.source = 'journal' and j.id = x.source_id
-      where x.system_key = 'vat'
-        and (j.id is null or (j.kind <> 'opening'
-          and not (j.kind = 'import' and (j.ledger_import_id is null or exists (select 1 from ledger_imports li where li.id = j.ledger_import_id and li.kind = 'trialBalance')))))`;
+    // SARS's own statement of account, when there's a recent one (lib/sars-statements.ts).
+    const statement = await latestStatement(db, 'vat', now);
+    const entries = await vatEntries(db, statement ? [last.start, addDays(statement.lastPeriod, 1), addDays(statement.statementDate, 1)].sort()[0]! : last.start, upTo);
     const within = (from: string, to: string) => entries.filter((e) => e.date >= from && e.date <= to);
     const accrued = async (from: string, to: string) => -within(from, to).filter((e) => !e.payment).reduce((t, e) => t + Number(e.t), 0);
     const paidAhead = within(addDays(now, 1), end).filter((e) => e.payment).reduce((t, e) => t + Number(e.t), 0);
     const toNow = await accrued(current.start, now);
     let thisPeriod = toNow + (await accrued(addDays(now, 1), current.end));
-    // A refund SARS still owes for an ended period isn't netted off what's owed for another (SARS
-    // sets off only an authorised refund, against a debt already overdue: TAA ss190(2), 191).
-    const atLastStart = -(await balanceOf('vat', addDays(last.start, -1)));
-    const refundsIn = -within(last.start, end).filter((e) => e.payment && Number(e.t) < 0).reduce((t, e) => t + Number(e.t), 0);
-    const lastNet = await accrued(last.start, last.end);
-    // The balance before the last period nets the older periods' debts and refunds. A refund that
-    // came in during the last period was an older one (the last period's own can't be paid before
-    // its VAT201 is filed): the older refunds were at least that, and the older debts that much more
-    // than the balance shows. So what came in then clears older refunds, never the last period's or
-    // this one's, and the older debt it uncovers is still owed (or was set off).
-    const inDuringLast = -within(last.start, last.end).filter((e) => e.payment && Number(e.t) < 0).reduce((t, e) => t + Number(e.t), 0);
-    const olderRefunds = Math.max(0, -atLastStart, inDuringLast);
-    const olderDebts = atLastStart + olderRefunds;
-    const refundsDue = olderRefunds + Math.max(0, -lastNet);
-    // SARS must set a refund off against VAT already overdue before it pays the rest (TAA
-    // s191(1)), and clears the whole overdue debt before paying anything: once a refund has come in
-    // (by today: one booked ahead hasn't), VAT overdue for an ended period (older periods', last
-    // period's once its VAT201 is past due) is taken as cleared by it, when what came in and that
-    // debt together are no more than the refund owed.
-    // What's still overdue: less what was paid to SARS since the last period began. A set-off only
-    // when some of what came in came after the debt fell due (one paid before couldn't be net of it).
-    const paidSinceLast = within(last.start, now).filter((e) => e.payment && Number(e.t) > 0).reduce((t, e) => t + Number(e.t), 0);
-    const overdue = Math.max(0, olderDebts + (vat201Due(last.end) < now ? Math.max(0, lastNet) : 0) - paidSinceLast);
-    const fellDue = olderDebts > 0 ? vat201Due(addDays(last.start, -1)) : vat201Due(last.end);
-    const cameIn = -within(last.start, now).filter((e) => e.payment && Number(e.t) < 0).reduce((t, e) => t + Number(e.t), 0);
-    const cameInAfter = -within(addDays(fellDue, 1), now).filter((e) => e.payment && Number(e.t) < 0).reduce((t, e) => t + Number(e.t), 0);
-    // The last period is a refund, the older VAT was already overdue when it arose and is as much or
-    // more, and nothing has come in: SARS keeps the whole refund against that debt. Taken as kept
-    // once the refund would have been paid (21 business days after its VAT201 was due: VAT Act
-    // s45(1)). (An older refund not paid while a later debt fell due may still be under SARS's
-    // checks: not taken as set off.)
-    const wholeKept = refundsIn === 0 && cameIn === 0 && lastNet < 0 && olderRefunds === 0 && overdue >= -lastNet && addBusinessDays(vat201Due(last.end), 21) < now;
-    const setOff = wholeKept ? refundsDue : cameInAfter > 0 && overdue > 0 && cameIn + overdue <= refundsDue ? overdue : 0;
-    const refundsOwed = Math.max(0, refundsDue - refundsIn - setOff);
-    // A refund received (booked ahead) beyond what the ended periods were owed is this period's own,
-    // when this period is a refund: not owed for an ended one.
-    const thisRefundIn = Math.min(Math.max(0, refundsIn - (refundsDue - setOff)), Math.max(0, -thisPeriod));
-    let ended = vatOwedNow - toNow - paidAhead + refundsOwed - thisRefundIn;
-    if (ended < 0) {
-      // Paid to SARS since this period began (payments, not refunds received), beyond what the
-      // ended periods owed when it began (a refund owed counted as nothing): what was paid ahead
-      // for this one. Paying last period's on time doesn't let a refund SARS owes come off it.
-      const paidSince = within(current.start, end).filter((e) => e.payment && Number(e.t) > 0).reduce((t, e) => t + Number(e.t), 0);
-      const lastRaw = await accrued(last.start, last.end);
-      // Owed before the last period began (a refund owed as nothing), less what was paid to SARS
-      // during it; what was paid beyond that was paid ahead for the last period's own.
-      const olderAtLastStart = olderDebts;
-      const paidInLast = within(last.start, last.end).filter((e) => e.payment && Number(e.t) > 0).reduce((t, e) => t + Number(e.t), 0);
-      const owedAtStart = Math.max(0, olderAtLastStart - paidInLast) + Math.max(0, Math.max(0, lastRaw) - Math.max(0, paidInLast - olderAtLastStart));
-      thisPeriod = Math.max(0, thisPeriod - Math.min(-ended, Math.max(0, paidSince - owedAtStart)));
-      ended = 0;
+    if (statement) {
+      // What SARS's statement showed owing on its day, for the returns to its last period, less
+      // what was paid to SARS since (payments booked ahead too: they're in the weeks already); then
+      // each ended period after it on its own VAT201 (this week, once that's past); paid beyond all
+      // that was paid ahead for this period. No set-off is worked out: SARS's figure has them. A
+      // refund SARS owes isn't counted as coming in (it pays refunds after its checks).
+      const S = statement.statementDate;
+      const P = statement.lastPeriod;
+      let paid = within(addDays(S, 1), end).filter((e) => e.payment && Number(e.t) > 0).reduce((t, e) => t + Number(e.t), 0);
+      const paidAny = paid > 0;
+      const take = (owed: number) => {
+        const off = Math.min(paid, owed);
+        paid -= off;
+        return owed - off;
+      };
+      const onStatement = take(Math.max(0, statement.balanceCents));
+      add(vat201Due(P) > now ? vat201Due(P) : now, `VAT owing on SARS’s statement of ${formatDate(S)}, for the returns to the period ending ${formatDate(P)}${paidAny ? ', less what’s been paid to SARS since' : ''} (VAT201${vat201Due(P) > now ? '' : ', as if paid now'})`, -onStatement, 'vat');
+      for (let p = vatPeriod(addDays(P, 1), settings.vatCategory, settings.fyEndMonth); p.end <= last.end; p = vatPeriod(addDays(p.end, 1), settings.vatCategory, settings.fyEndMonth)) {
+        const own = take(Math.max(0, await accrued(p.start, p.end)));
+        add(vat201Due(p.end), `VAT for the period to ${formatDate(p.end)} (VAT201, not on SARS’s statement)`, -own, 'vat');
+      }
+      thisPeriod = Math.max(0, thisPeriod - paid);
+    } else {
+      // A refund SARS still owes for an ended period isn't netted off what's owed for another (SARS
+      // sets off only an authorised refund, against a debt already overdue: TAA ss190(2), 191).
+      const atLastStart = -(await balanceOf('vat', addDays(last.start, -1)));
+      const refundsIn = -within(last.start, end).filter((e) => e.payment && Number(e.t) < 0).reduce((t, e) => t + Number(e.t), 0);
+      const lastNet = await accrued(last.start, last.end);
+      // The balance before the last period nets the older periods' debts and refunds. A refund that
+      // came in during the last period was an older one (the last period's own can't be paid before
+      // its VAT201 is filed): the older refunds were at least that, and the older debts that much more
+      // than the balance shows. So what came in then clears older refunds, never the last period's or
+      // this one's, and the older debt it uncovers is still owed (or was set off).
+      const inDuringLast = -within(last.start, last.end).filter((e) => e.payment && Number(e.t) < 0).reduce((t, e) => t + Number(e.t), 0);
+      const olderRefunds = Math.max(0, -atLastStart, inDuringLast);
+      const olderDebts = atLastStart + olderRefunds;
+      const refundsDue = olderRefunds + Math.max(0, -lastNet);
+      // SARS must set a refund off against VAT already overdue before it pays the rest (TAA
+      // s191(1)), and clears the whole overdue debt before paying anything: once a refund has come in
+      // (by today: one booked ahead hasn't), VAT overdue for an ended period (older periods', last
+      // period's once its VAT201 is past due) is taken as cleared by it, when what came in and that
+      // debt together are no more than the refund owed.
+      // What's still overdue: less what was paid to SARS since the last period began. A set-off only
+      // when some of what came in came after the debt fell due (one paid before couldn't be net of it).
+      const paidSinceLast = within(last.start, now).filter((e) => e.payment && Number(e.t) > 0).reduce((t, e) => t + Number(e.t), 0);
+      const overdue = Math.max(0, olderDebts + (vat201Due(last.end) < now ? Math.max(0, lastNet) : 0) - paidSinceLast);
+      const fellDue = olderDebts > 0 ? vat201Due(addDays(last.start, -1)) : vat201Due(last.end);
+      const cameIn = -within(last.start, now).filter((e) => e.payment && Number(e.t) < 0).reduce((t, e) => t + Number(e.t), 0);
+      const cameInAfter = -within(addDays(fellDue, 1), now).filter((e) => e.payment && Number(e.t) < 0).reduce((t, e) => t + Number(e.t), 0);
+      // The last period is a refund, the older VAT was already overdue when it arose and is as much or
+      // more, and nothing has come in: SARS keeps the whole refund against that debt. Taken as kept
+      // once the refund would have been paid (21 business days after its VAT201 was due: VAT Act
+      // s45(1)). (An older refund not paid while a later debt fell due may still be under SARS's
+      // checks: not taken as set off.)
+      const wholeKept = refundsIn === 0 && cameIn === 0 && lastNet < 0 && olderRefunds === 0 && overdue >= -lastNet && addBusinessDays(vat201Due(last.end), 21) < now;
+      const setOff = wholeKept ? refundsDue : cameInAfter > 0 && overdue > 0 && cameIn + overdue <= refundsDue ? overdue : 0;
+      const refundsOwed = Math.max(0, refundsDue - refundsIn - setOff);
+      // A refund received (booked ahead) beyond what the ended periods were owed is this period's own,
+      // when this period is a refund: not owed for an ended one.
+      const thisRefundIn = Math.min(Math.max(0, refundsIn - (refundsDue - setOff)), Math.max(0, -thisPeriod));
+      let ended = vatOwedNow - toNow - paidAhead + refundsOwed - thisRefundIn;
+      if (ended < 0) {
+        // Paid to SARS since this period began (payments, not refunds received), beyond what the
+        // ended periods owed when it began (a refund owed counted as nothing): what was paid ahead
+        // for this one. Paying last period's on time doesn't let a refund SARS owes come off it.
+        const paidSince = within(current.start, end).filter((e) => e.payment && Number(e.t) > 0).reduce((t, e) => t + Number(e.t), 0);
+        const lastRaw = await accrued(last.start, last.end);
+        // Owed before the last period began (a refund owed as nothing), less what was paid to SARS
+        // during it; what was paid beyond that was paid ahead for the last period's own.
+        const olderAtLastStart = olderDebts;
+        const paidInLast = within(last.start, last.end).filter((e) => e.payment && Number(e.t) > 0).reduce((t, e) => t + Number(e.t), 0);
+        const owedAtStart = Math.max(0, olderAtLastStart - paidInLast) + Math.max(0, Math.max(0, lastRaw) - Math.max(0, paidInLast - olderAtLastStart));
+        thisPeriod = Math.max(0, thisPeriod - Math.min(-ended, Math.max(0, paidSince - owedAtStart)));
+        ended = 0;
+      }
+      const lastOwn = Math.max(0, await accrued(last.start, last.end));
+      const forLast = Math.min(ended, lastOwn);
+      const older = ended - forLast;
+      // A trial balance brought in since the last period began: its VAT is a balance on its date,
+      // which Shap can't put in a SARS period, so it's said, and taken as due now.
+      const [tb] = await db<{ n: number }[]>`
+        select count(*)::int as n from ledger l join accounts a on a.id = l.account_id
+        join journals j on l.source = 'journal' and j.id = l.source_id join ledger_imports li on li.id = j.ledger_import_id
+        where a.system_key = 'vat' and li.kind = 'trialBalance' and l.date between ${last.start}::date and ${now}::date`;
+      const kept = wholeKept ? `, less the refund of ${formatZar(refundsDue)} SARS keeps against it (it sets a refund off against VAT overdue: TAA s191; check your SARS statement)` : '';
+      if (older > 0)
+        add(now, `VAT owing for periods before ${formatDate(last.start)}${tb!.n ? ', or brought in with a trial balance' : ''}${kept} (VAT201, an estimate, as if paid now)`, -older, 'vat');
+      if (forLast > 0) add(vat201Due(last.end), `VAT for the period to ${formatDate(last.end)} (VAT201${older > 0 ? '' : kept})`, -forLast, 'vat');
     }
-    const lastOwn = Math.max(0, await accrued(last.start, last.end));
-    const forLast = Math.min(ended, lastOwn);
-    const older = ended - forLast;
-    // A trial balance brought in since the last period began: its VAT is a balance on its date,
-    // which Shap can't put in a SARS period, so it's said, and taken as due now.
-    const [tb] = await db<{ n: number }[]>`
-      select count(*)::int as n from ledger l join accounts a on a.id = l.account_id
-      join journals j on l.source = 'journal' and j.id = l.source_id join ledger_imports li on li.id = j.ledger_import_id
-      where a.system_key = 'vat' and li.kind = 'trialBalance' and l.date between ${last.start}::date and ${now}::date`;
-    const kept = wholeKept ? `, less the refund of ${formatZar(refundsDue)} SARS keeps against it (it sets a refund off against VAT overdue: TAA s191; check your SARS statement)` : '';
-    if (older > 0)
-      add(now, `VAT owing for periods before ${formatDate(last.start)}${tb!.n ? ', or brought in with a trial balance' : ''}${kept} (VAT201, an estimate, as if paid now)`, -older, 'vat');
-    if (forLast > 0) add(vat201Due(last.end), `VAT for the period to ${formatDate(last.end)} (VAT201${older > 0 ? '' : kept})`, -forLast, 'vat');
     if (thisPeriod > 0) add(vat201Due(current.end), `VAT so far on the period to ${formatDate(current.end)} (VAT201)`, -thisPeriod, 'vat');
   }
 

@@ -19,11 +19,12 @@ import BooksImport from './BooksImport';
 import { CashForecast } from './Forecast';
 import { Budgets } from './Budgets';
 import { FromSorted } from './FromSorted';
+import { SarsStatements } from './SarsStatements';
 
 /** A typed value in a download's address: encoded, so it can only ever be a value. */
 const enc = (v: string | null | undefined) => encodeURIComponent(String(v ?? ''));
 
-type Tab = 'income' | 'balance' | 'forecast' | 'budgets' | 'trial' | 'ledger' | 'journals' | 'assets' | 'bank' | 'files' | 'checks' | 'locks' | 'yearend' | 'statements' | 'tax' | 'vat201' | 'export' | 'import' | 'sorted';
+type Tab = 'income' | 'balance' | 'forecast' | 'budgets' | 'trial' | 'ledger' | 'journals' | 'assets' | 'bank' | 'files' | 'checks' | 'locks' | 'yearend' | 'statements' | 'tax' | 'vat201' | 'sars' | 'export' | 'import' | 'sorted';
 
 export default function AccountsPage() {
   const [params, setParams] = useSearchParams();
@@ -53,6 +54,7 @@ export default function AccountsPage() {
             ...(has('statements') ? [{ value: 'statements' as Tab, label: 'Financial statements' }] : []),
             { value: 'tax', label: settings.turnoverTax ? 'Turnover tax' : 'Provisional tax' },
             ...(settings.vatRegistered ? [{ value: 'vat201' as Tab, label: 'VAT201' }] : []),
+            { value: 'sars', label: 'SARS statements' },
             { value: 'export', label: 'Export' },
             ...(can('books.adjust') ? [{ value: 'import' as Tab, label: 'From another package' }] : []),
             ...(isOwner ? [{ value: 'sorted' as Tab, label: 'From Sorted' }] : []),
@@ -75,6 +77,7 @@ export default function AccountsPage() {
       {tab === 'statements' && has('statements') && <FinancialStatements />}
       {tab === 'tax' && (settings.turnoverTax ? <TurnoverTax /> : <ProvisionalTax />)}
       {tab === 'vat201' && <Vat201 />}
+      {tab === 'sars' && <SarsStatements />}
       {tab === 'sorted' && isOwner && <FromSorted />}
       {tab === 'export' && <Exports />}
       {tab === 'import' && can('books.adjust') && <BooksImport />}
