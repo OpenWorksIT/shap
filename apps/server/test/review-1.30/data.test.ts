@@ -74,7 +74,10 @@ describe('a linked client, through a restart and a wipe, and with long findings'
 
   it('a dividend journalled by hand lists its dividends tax return, as one recorded under Dividends does (SARS 3)', async () => {
     const r = await ref(p.own.sql);
-    const day = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);
+    // The last day of last month: its DTR01 is due at the end of this one, inside the list's 45 days
+    // ahead whatever today is (five days back stopped being, in December).
+    const first = `${new Date().toISOString().slice(0, 8)}01`;
+    const day = new Date(Date.parse(`${first}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
     await p.theirs.post('/api/journals', { date: day, description: 'Made-up dividend paid', lines: [{ accountId: await r.acc('dividends'), debitCents: 50_000 }, { accountId: await r.acc('bank'), creditCents: 50_000 }] });
     const h = (await p.owner.post<{ health: { deadlineInputs: { dividendsPaid: string[] }; deadlines: { label: string }[] } }>(`/api/practice/clients/${linked}/checks`, {})).health;
     expect(h.deadlineInputs.dividendsPaid).toContain(day);

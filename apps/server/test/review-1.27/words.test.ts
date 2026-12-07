@@ -50,8 +50,11 @@ describe('the practice’s words', () => {
   });
 
   it('never reads a return as late or the checks as assurance (3, 6)', () => {
-    expect(page).toMatch(/Some returns coming up:/);
-    expect(page).toMatch(/Shap can’t tell whether it was filed/);
+    expect(page).toMatch(/Some returns coming up</);
+    // (From 1.34 the practice marks them as filed itself: a past one it hasn't says so, never "late".)
+    expect(page).toMatch(/not marked as filed/);
+    expect(page).toMatch(/Shap files nothing and can’t see what SARS has/);
+    expect(page).not.toMatch(/\blate\b|overdue/i);
     expect(page).toMatch(/Books check:/);
     expect(page).not.toMatch(/Books audit:|every check passes|Not checked yet/);
   });

@@ -321,7 +321,8 @@ describe('Shap Accountant 1.27.0: the reviews’ findings', () => {
       expect((await env.sql<{ company: string }[]>`select health->>'company' as company from practice_clients where id = ${id}`)[0]!.company).toBe('Made-up Fresh List CC');
       // Returns from what they're worked out from, today: past or not by today's date.
       const now = todayIso('Africa/Johannesburg');
-      expect(row.health.deadlines).toEqual(deadlinesFor(row.health.deadlineInputs, now));
+      // (Each with whether the practice marked it as filed: none here.)
+      expect(row.health.deadlines).toEqual(deadlinesFor(row.health.deadlineInputs, now).map((d) => ({ ...d, filed: null })));
     });
 
     it('doesn’t close a month in a client’s books on the way out (7)', async () => {
