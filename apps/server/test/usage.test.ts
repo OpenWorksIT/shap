@@ -77,6 +77,14 @@ describe('usage billing', () => {
     const body = { clientId, name: 'Claims switching', reference: '0123456', fixedDescription: 'Running the claims connection', fixedCents: 25000 };
     const wrong = await owner.call({ method: 'POST', url: '/api/usage/sources', payload: { ...body, password: 'wrong-password-1' } });
     expect(wrong.statusCode).toBe(400);
+    expect(wrong.json().error).toBe('Your password is incorrect');
+    // Without a password: asked for, and counted as a wrong try (it's checked against the hash like any other).
+    const tries = async () => (await env.sql<{ n: number }[]>`select count(*)::int as n from audit_log where action = 'password_failed'`)[0]!.n;
+    const before = await tries();
+    const none = await owner.call({ method: 'POST', url: '/api/usage/sources', payload: body });
+    expect(none.statusCode).toBe(400);
+    expect(none.json().error).toBe('Enter your password to confirm');
+    expect(await tries()).toBe(before + 1);
     expect((await owner.get('/api/usage')).sources).toEqual([]);
     const accountant = await sessionFor(env, 'accountant@example.co.za');
     expect((await accountant.call({ method: 'POST', url: '/api/usage/sources', payload: { ...body, password: 'test-password-1' } })).statusCode).toBe(403);

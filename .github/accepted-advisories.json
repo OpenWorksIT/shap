@@ -1,4 +1,11 @@
 {
   "about": "Known vulnerabilities in production dependencies accepted for now: each says why it can't hurt here, and until when (scripts/audit-deps.mjs fails again after that date). CPDAUDIT.md.",
-  "accepted": []
+  "accepted": [
+    {
+      "id": "GHSA-2756-j7rr-9464",
+      "package": "unzipper",
+      "reason": "The path check bypassed is unzipper's Extract, which writes a zip's files to disk. Shap never extracts: unzipper comes only through exceljs 4.4.0, whose streaming reader uses unzipper.Parse to read entries in memory (node_modules/exceljs/lib/stream/xlsx/workbook-reader.js), and Shap's own code doesn't import unzipper. Fixed once exceljs moves to unzipper 0.12.5 or later.",
+      "until": "2027-03-14"
+    }
+  ]
 }

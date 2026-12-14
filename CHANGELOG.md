@@ -5,6 +5,12 @@ entries newer than the version you're running before you update.
 
 ## Unreleased (on develop, before the CPD audit)
 
+- **Dependencies:** a new advisory for unzipper, which comes with the spreadsheet reader
+  (GHSA-2756-j7rr-9464, a zip's files written outside their folder), is accepted until March
+  2027: Shap only reads a spreadsheet's parts in memory through it and never writes a zip's files to
+  disk (`.github/accepted-advisories.json`). And confirming your password checks an empty one
+  against the hash like any other, so code scanning sees nothing but the hash decide it.
+
 - **Usage billing** (switched off until it's wanted: Settings → What you use). For a service the
   business runs for its clients and pays a supplier for: the service sends each client's month once
   it's over, with that client's key, and Shap makes the client's invoice for it at once, at the

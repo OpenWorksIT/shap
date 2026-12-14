@@ -102,7 +102,9 @@ export async function confirmPassword(db: Sql, userId: string, password: string 
     await tx`select pg_advisory_xact_lock(hashtext(${`pw:${userId}`}))`;
     if ((await failures(tx, 'password_failed', { userId }, LIMITS.password.minutes)) >= LIMITS.password.tries) return 'too_many' as const;
     const [row] = await tx<{ passwordHash: string }[]>`select password_hash from users where id = ${userId} and active`;
-    const ok = !!row && !!password && (await verify(row.passwordHash, password).catch(() => false));
+    // Whatever was sent is checked against the hash, an empty password too (it never matches), so
+    // nothing but the hash decides it (CodeQL's user-controlled bypass).
+    const ok = !!row && (await verify(row.passwordHash, password ?? '').catch(() => false));
     if (!ok) {
       await audit(tx, { userId, action: 'password_failed', entity: 'user', entityId: userId, ip });
       return password ? ('wrong' as const) : ('empty' as const);
