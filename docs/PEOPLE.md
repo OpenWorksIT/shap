@@ -44,7 +44,7 @@ the sales to be seen): ticking one ticks the other.
 | | Supplier invoices, returns and credits | See what stock cost |
 | | Count stock | See stock |
 | Quotes & invoices | See quotes and invoices | |
-| | Make and change them (draft, issue, send, convert, credit notes, monthly invoices, goods back) | See them |
+| | Make and change them (draft, issue, send, convert, credit notes, monthly invoices, goods back, usage billing's prices and invoices) | See them |
 | | Record what's paid on them (payments received, write-offs) | See them |
 | | Add and change clients | |
 | Jobs | See jobs (and their parts lists, without the money) | |

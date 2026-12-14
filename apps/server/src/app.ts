@@ -29,6 +29,7 @@ import { setPdfFonts } from './modules/pdf.js';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { registerMonthlyRoutes } from './modules/monthly.js';
+import { registerUsageRoutes } from './modules/usage.js';
 import { registerDashboardRoutes } from './modules/dashboard.js';
 import { registerForecastRoutes } from './modules/forecast.js';
 import { registerSarsStatementRoutes } from './modules/sars-statements.js';
@@ -69,7 +70,7 @@ import { registerSortedRoutes } from './modules/sorted.js';
 import { registerWorkingPaperRoutes } from './modules/working-papers.js';
 import { registerStatementRoutes } from './modules/statements.js';
 import { registerCompanyFileRoutes } from './modules/company-file.js';
-import { LINK_PATHS, UNEXPECTED, UNEXPECTED_IN_A_CLIENT } from '@shap/shared';
+import { LINK_PATHS, UNEXPECTED, UNEXPECTED_IN_A_CLIENT, USAGE_PATHS } from '@shap/shared';
 
 const CSP = [
   "default-src 'self'",
@@ -194,6 +195,8 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
     // so another site can't act with anyone's session there, and it runs its own version. (Only a
     // route Fastify matched: a path with no route, or another method, is guarded as any is.)
     if (LINK_PATHS.includes(req.routeOptions?.url ?? '')) return;
+    // A usage service (usage.ts) likewise: its source's key, never a cookie.
+    if (USAGE_PATHS.includes(req.routeOptions?.url ?? '')) return;
     const theirs = req.headers['x-shap-version'];
     // Shap's own pages always send their version; a form or script on another site can't add that
     // header (browsers only allow it from Shap's own address), so a change without it is refused.
@@ -287,6 +290,7 @@ export async function buildApp(opts: BuildOptions): Promise<{ app: FastifyInstan
   registerCostRoutes(app, ctx);
   registerDocumentRoutes(app, ctx);
   registerMonthlyRoutes(app, ctx);
+  registerUsageRoutes(app, ctx);
   registerVatRoutes(app, ctx);
   registerPayrollRoutes(app, ctx);
   registerLeaveRoutes(app, ctx);

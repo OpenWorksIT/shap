@@ -103,6 +103,10 @@ The name is the shaka: thumb and pinky out, *shap, all good*.
   payments (in accounts of their own until the bank statement shows them arrive) and write-offs,
   each day checked against Sorted's own totals. Never anything about a patient. See
   [docs/SORTED.md](docs/SORTED.md).
+- **Usage billing** (optional). For a service the business runs for its clients: the service sends
+  each client's month once it's over, with that client's key, and Shap invoices the client at the
+  prices set here (issued and emailed, or a draft to look at first), and checks the supplier's own
+  invoice against what came in. See [docs/USAGE.md](docs/USAGE.md).
 - **Annual financial statements** (optional). Drawn up from the books under the IFRS for SMEs
   Accounting Standard, compiled and signed by the accountant (in Shap or on paper), approved by
   the directors, and the year is closed: a close corporation's with its accounting officer's

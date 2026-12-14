@@ -210,7 +210,8 @@ describe('breaking in', () => {
     // Money site staff may never read (the same list as the penetration test's).
     const siteNeverReads = /^\/api\/(reports|vat|payroll|sales|stock|statements|pay-runs|audit|system|users|year-ends|journals|bank|tax|accounts\/|dividends|documents\/[^/]+\/pdf|export|periods|books-import)/;
     // Everyone signed in can send feedback.
-    const accountantMay = new Set(['POST /api/auth/mfa/setup', 'POST /api/auth/mfa/disable', 'POST /api/auth/mfa/recovery-codes', 'POST /api/auth/password', 'POST /api/feedback', 'PUT /api/statements/details', 'POST /api/statements/:fyEnd/compile', 'PUT /api/tax/sbc']);
+    // (The check of a supplier's usage invoice reads, and changes nothing: usage.ts.)
+    const accountantMay = new Set(['POST /api/usage/check', 'POST /api/auth/mfa/setup', 'POST /api/auth/mfa/disable', 'POST /api/auth/mfa/recovery-codes', 'POST /api/auth/password', 'POST /api/feedback', 'PUT /api/statements/details', 'POST /api/statements/:fyEnd/compile', 'PUT /api/tax/sbc']);
     const site = await login(env.app, 'site@example.co.za');
     const acc = await login(env.app, 'accountant@example.co.za');
     const id = '00000000-0000-4000-8000-000000000000';
@@ -224,7 +225,8 @@ describe('breaking in', () => {
       const opts = { method: method as never, url, payload: method === 'GET' || method === 'DELETE' ? undefined : ({} as never), headers: V };
       // A linked practice's server's (links.ts): answered only with a link's code or credential,
       // never a session, so the same with one as without: a code wanted, a sign-in gone, or refused.
-      if (path.startsWith('/api/link/')) {
+      // A usage service's (usage.ts) likewise: only its source's key, so a session is refused too.
+      if (path.startsWith('/api/link/') || path === '/api/usage/month') {
         const want = path === '/api/link/redeem' ? 400 : path === '/api/link/enter' ? 303 : 401;
         const got = [(await env.app.inject(opts)).statusCode, (await acc.call(opts)).statusCode, (await site.call(opts)).statusCode];
         if (got.some((g) => g !== want)) problems.push(`${r} answered ${got.join('/')}, not ${want}`);

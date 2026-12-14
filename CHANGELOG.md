@@ -5,6 +5,15 @@ entries newer than the version you're running before you update.
 
 ## Unreleased (on develop, before the CPD audit)
 
+- **Usage billing** (switched off until it's wanted: Settings → What you use). For a service the
+  business runs for its clients and pays a supplier for: the service sends each client's month once
+  it's over, with that client's key, and Shap makes the client's invoice for it at once, at the
+  prices set here (a fixed line for running it, if there is one, and each kind used), issued and
+  emailed or left as a draft. A month comes in once and doesn't change; one that can't be invoiced
+  yet (no price, a closed period) says why, for someone to put right. **Check a supplier's
+  invoice** lines the supplier's breakdown up with what came in, client by client, and changes
+  nothing. docs/USAGE.md.
+
 - **From Sorted.** For a practice that runs Sorted (OpenWorks' practice software), the patients'
   side of its books comes in by itself. The owner pastes in the link the practice makes in Sorted
   (Accounts → From Sorted) and chooses the day it starts from; Shap uses it once, and from then on

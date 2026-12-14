@@ -16,6 +16,7 @@ export const FEATURES = {
   proformas: { label: 'Pro-forma invoices', hint: 'Ask to be paid before the work starts, without a tax invoice', default: false },
   payshap: { label: 'PayShap', hint: 'Print your ShapID on invoices so clients pay instantly from their banking app', default: false },
   reminders: { label: 'Payment reminders', hint: 'Overdue invoices on Home, with a reminder ready to send', default: true },
+  usageBilling: { label: 'Usage billing', hint: 'A service you run for clients sends each month’s usage; Shap invoices each client for it and checks your supplier’s invoice', default: false },
   bills: { label: 'Supplier bills', hint: 'Bills you’ll pay later: what you owe, and when it’s due', default: false },
   logbook: { label: 'Travel logbook', hint: 'SARS’s logbook for your vehicle: trips, kilometres, business share', default: false },
   timeTracker: { label: 'Time tracker', hint: 'A clock per job, an hourly rate, and the time onto the invoice', default: false },
@@ -29,7 +30,7 @@ export const FEATURES = {
 /** How the switches are grouped in Settings. */
 export const FEATURE_GROUPS: { label: string; keys: Feature[] }[] = [
   { label: 'Work', keys: ['jobs', 'quotes', 'timeTracker', 'workers', 'payroll'] },
-  { label: 'Invoicing', keys: ['proformas', 'creditNotes', 'reminders', 'payshap', 'brands'] },
+  { label: 'Invoicing', keys: ['proformas', 'creditNotes', 'reminders', 'payshap', 'brands', 'usageBilling'] },
   { label: 'Selling', keys: ['sales', 'inventory'] },
   { label: 'Money and tax', keys: ['bills', 'bank', 'assets', 'dividends', 'logbook', 'statements', 'guides'] },
   { label: 'For a practice', keys: ['practice'] },

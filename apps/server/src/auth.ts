@@ -1,7 +1,7 @@
 import { hash, verify } from '@node-rs/argon2';
 import { inClient, inDemo } from './db/routing.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { ACCOUNTANT_TASKS, LINK_PATHS, loginInput, passwordProblem, personAccess, TASK_KEYS, type Role, type Task } from '@shap/shared';
+import { ACCOUNTANT_TASKS, LINK_PATHS, loginInput, passwordProblem, personAccess, TASK_KEYS, USAGE_PATHS, type Role, type Task } from '@shap/shared';
 import { z } from 'zod';
 import type { Ctx } from './context.js';
 import type { Db, Sql } from './db/index.js';
@@ -145,9 +145,11 @@ export function registerAuth(app: FastifyInstance, ctx: Ctx): void {
     // UPLOAD_MB of it): only signing in itself, leaving the demo and the collector take one.
     if (!req.user && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
       const path = req.url.split('?')[0]!;
-      // (A linked practice's server shows its link's credential, or the link's code, instead: links.ts,
-      // on those routes alone, as Fastify matched them: not a path with no route, or another method.)
-      if (path.startsWith('/api/') && !path.startsWith('/api/auth/') && !LINK_PATHS.includes(req.routeOptions?.url ?? '') && path !== '/api/demo/leave' && path !== '/api/practice/leave') throw unauthorized();
+      // (A linked practice's server shows its link's credential, or the link's code, instead: links.ts;
+      // a usage service, its source's key: usage.ts. On those routes alone, as Fastify matched them:
+      // not a path with no route, or another method.)
+      const matched = req.routeOptions?.url ?? '';
+      if (path.startsWith('/api/') && !path.startsWith('/api/auth/') && !LINK_PATHS.includes(matched) && !USAGE_PATHS.includes(matched) && path !== '/api/demo/leave' && path !== '/api/practice/leave') throw unauthorized();
     }
   });
 

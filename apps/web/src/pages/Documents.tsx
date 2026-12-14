@@ -5,6 +5,7 @@ import { PageHead } from '../components/Shell';
 import { DocChip, Empty, ErrorBox, Icon, Loading, Money, Segmented, Tabs } from '../components/ui';
 import { FileButton } from '../components/Files';
 import { MonthlyList } from '../components/MonthlyInvoice';
+import { UsageBilling } from '../components/UsageBilling';
 import { useApi } from '../lib/hooks';
 import { useAuthed } from '../lib/session';
 import type { DocRow } from '../lib/types';
@@ -133,6 +134,7 @@ export default function DocumentsPage() {
         </div>
       </div>
       {kind === 'invoice' && isOwner && <MonthlyList />}
+      {kind === 'invoice' && has('usageBilling') && can('documents.view') && <UsageBilling />}
       <ErrorBox error={error} onRetry={reload} />
       {loading && !data ? (
         <Loading />
