@@ -111,6 +111,27 @@ export async function cashForecast(db: Db, now = today(), opts: { people?: boole
     add(due, `${late ? 'Overdue: ' : ''}invoice ${i.number}${i.clientName ? ` (${i.clientName})` : ''}`, Number(i.owing), late ? 'overdue_invoice' : 'invoice');
   }
 
+  // A practice's patients' accounts from Sorted (modules/sorted.ts): what each invoice still has owing,
+  // 30 days after it (Sorted keeps no due date; schemes mostly pay within the month), a day's
+  // together. Long overdue ones are shown apart, as clients' are.
+  const patients = await db<{ date: string; owing: string }[]>`
+    select i.date::text, (i.total_cents - coalesce((select sum(x.total_cents) from sorted_entries x
+      where x.invoice = i.key and x.kind in ('credit_note', 'payment', 'write_off') and not x.held), 0))::bigint::text as owing
+    from sorted_entries i where i.kind = 'invoice' and not i.held`;
+  const byDay = new Map<string, number>();
+  for (const i of patients) {
+    if (Number(i.owing) <= 0) continue;
+    const due = addDays(i.date, 30);
+    if (due < addDays(now, -LONG_OVERDUE_DAYS)) {
+      longOverdue.count++;
+      longOverdue.cents += Number(i.owing);
+      continue;
+    }
+    const day = due < now ? now : due;
+    byDay.set(day, (byDay.get(day) ?? 0) + Number(i.owing));
+  }
+  for (const [day, cents] of byDay) add(day, day === now ? 'Patients’ accounts from Sorted, owing from more than 30 days ago' : 'Patients’ accounts from Sorted, 30 days after their invoices', cents, 'invoice');
+
   // Money out: supplier bills, on their due dates.
   if (on('bills'))
     for (const b of await bills(db, 'open')) {
@@ -229,10 +250,13 @@ export async function cashForecast(db: Db, now = today(), opts: { people?: boole
   if (dwtBeyond > 0) add(now, `${listedDwt > 0 ? 'Other dividends tax' : 'Dividends tax'} owed in the books (a journal, balances brought in, or a payment dated after these weeks), as if paid now`, -dwtBeyond, 'dwt');
 
   // Income tax isn't in the forecast, but what SARS's recent statement showed owing is, less the
-  // provisional tax (IRP6) paid since: this week, as if paid now.
+  // provisional tax (IRP6) paid since for the years on it: this week, as if paid now. A later year's
+  // IRP6 is on SARS's provisional tax statement until that year is assessed, so it isn't taken off.
   const taxStatement = await latestStatement(db, 'income_tax', now);
   if (taxStatement && taxStatement.balanceCents > 0) {
-    const [p] = await db<{ c: string }[]>`select coalesce(sum(amount_cents), 0)::bigint as c from sars_payments where kind = 'irp6' and date > ${taxStatement.statementDate}::date and date <= ${end}::date`;
+    const [p] = await db<{ c: string }[]>`
+      select coalesce(sum(amount_cents), 0)::bigint as c from sars_payments
+      where kind = 'irp6' and date > ${taxStatement.statementDate}::date and date <= ${end}::date and period <= ${taxStatement.lastPeriod.slice(0, 7)}`;
     const left = Math.max(0, taxStatement.balanceCents - Number(p!.c));
     add(now, `Income tax owing on SARS’s statement of ${formatDate(taxStatement.statementDate)}${Number(p!.c) ? ', less the provisional tax paid since' : ''} (as if paid now)`, -left, 'income_tax');
   }
@@ -372,9 +396,11 @@ export async function cashForecast(db: Db, now = today(), opts: { people?: boole
       const cameInAfter = -within(addDays(fellDue, 1), now).filter((e) => e.payment && Number(e.t) < 0).reduce((t, e) => t + Number(e.t), 0);
       // The last period is a refund, the older VAT was already overdue when it arose and is as much or
       // more, and nothing has come in: SARS keeps the whole refund against that debt. Taken as kept
-      // once the refund would have been paid (21 business days after its VAT201 was due: VAT Act
-      // s45(1)). (An older refund not paid while a later debt fell due may still be under SARS's
-      // checks: not taken as set off.)
+      // 21 business days after its VAT201 was due: SARS owes interest on a refund it hasn't paid
+      // within 21 business days of receiving the return (VAT Act s45(1)), and Shap doesn't know when
+      // the return went in, so the due date stands in for it (one filed late is counted from earlier
+      // than SARS would). (An older refund not paid while a later debt fell due may still be under
+      // SARS's checks: not taken as set off.)
       const wholeKept = refundsIn === 0 && cameIn === 0 && lastNet < 0 && olderRefunds === 0 && overdue >= -lastNet && addBusinessDays(vat201Due(last.end), 21) < now;
       const setOff = wholeKept ? refundsDue : cameInAfter > 0 && overdue > 0 && cameIn + overdue <= refundsDue ? overdue : 0;
       const refundsOwed = Math.max(0, refundsDue - refundsIn - setOff);
@@ -405,7 +431,7 @@ export async function cashForecast(db: Db, now = today(), opts: { people?: boole
         select count(*)::int as n from ledger l join accounts a on a.id = l.account_id
         join journals j on l.source = 'journal' and j.id = l.source_id join ledger_imports li on li.id = j.ledger_import_id
         where a.system_key = 'vat' and li.kind = 'trialBalance' and l.date between ${last.start}::date and ${now}::date`;
-      const kept = wholeKept ? `, less the refund of ${formatZar(refundsDue)} SARS keeps against it (it sets a refund off against VAT overdue: TAA s191; check your SARS statement)` : '';
+      const kept = wholeKept ? `, less the refund of ${formatZar(refundsDue)}, taken as kept by SARS against it (SARS may set a refund off against tax overdue: TAA s191; check your SARS statement)` : '';
       if (older > 0)
         add(now, `VAT owing for periods before ${formatDate(last.start)}${tb!.n ? ', or brought in with a trial balance' : ''}${kept} (VAT201, an estimate, as if paid now)`, -older, 'vat');
       if (forLast > 0) add(vat201Due(last.end), `VAT for the period to ${formatDate(last.end)} (VAT201${older > 0 ? '' : kept})`, -forLast, 'vat');

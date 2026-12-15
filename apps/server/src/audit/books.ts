@@ -22,7 +22,7 @@
  * audit (deploy/vps/audit-server.sh) and by the tests, which also break the books on purpose to
  * see each check catch it (test/books-audit.test.ts).
  */
-import { addDays, featureOn, financialYear, formatZar, needsFullTaxInvoice, vatIncluded, vatPeriod, vatRateOn } from '@shap/shared';
+import { addDays, featureOn, financialYear, formatDate, formatZar, needsFullTaxInvoice, vatIncluded, vatPeriod, vatRateOn } from '@shap/shared';
 import type { Ctx } from '../context.js';
 
 type Db = Ctx['sql'];
@@ -238,8 +238,14 @@ export async function auditBooks(db: Db, on = today(), o: { people?: boolean } =
   if (stale.length) warn(`leave recorded or changed since the leave pay owed was booked for ${few(stale, 3)}: book it again (Payroll → Leave) so the year end has what’s owed`);
   if (offBooks.length) warn(`Leave pay owed in the books isn’t what was booked for ${few(offBooks, 3)}: a journal by hand or a year-end figure moved it. Booking it again (Payroll → Leave) puts it right, if that’s what’s owed`);
   if (!leaveYears.some((y) => y.fyEnd === lastEnded.end) && !(lock && lock >= lastEnded.end)) {
+    // Not booked for the last year end: what the leave records say is owed then against what Leave
+    // pay owed holds (an earlier year's figure still there after the leave was paid out, say).
     const owedThen = await leaveOwedAt(db, lastEnded.end);
-    if (owedThen.cents > 0) warn(`annual leave pay owed at ${lastEnded.end} comes to ${rand(owedThen.cents)} by the leave records, and isn’t in the books for that year end: the owner books it (Payroll → Leave)`);
+    const [b] = await db<{ t: string }[]>`select coalesce(-sum(l.amount_cents), 0)::bigint as t from ledger l join accounts a on a.id = l.account_id where a.system_key = 'leave_payable' and l.date <= ${lastEnded.end}::date`;
+    if (owedThen.cents !== n(b!.t))
+      warn(
+        `annual leave pay owed at ${formatDate(lastEnded.end)} comes to ${rand(owedThen.cents)} by the leave records, and Leave pay owed in the books holds ${rand(n(b!.t))} then: the owner books that year end (Payroll → Leave)`,
+      );
   }
   if (leaveYears.length && !stale.length && !offBooks.length) ok(`Leave pay owed agrees with the leave records at each year end it was booked for (${leaveYears.length})`);
 
@@ -260,6 +266,15 @@ export async function auditBooks(db: Db, on = today(), o: { people?: boolean } =
     else fail(days[0]!.text.charAt(0).toLowerCase() + days[0]!.text.slice(1));
     const [waiting] = await db<{ n: number }[]>`select count(*)::int as n from sorted_entries where held`;
     if (n(waiting!.n) > 0) warn(`${n(waiting!.n)} of Sorted’s records are dated in a closed period and wait out of the books until it’s reopened (Accounts → From Sorted)`);
+    // Registered for VAT, with Sorted's invoices that carry none: they're in no field of the VAT201.
+    if (settings.vatRegistered) {
+      const [noVat] = await db<{ n: number; t: string }[]>`
+        select count(*)::int as n, coalesce(sum(total_cents), 0)::bigint as t from sorted_entries where kind = 'invoice' and vat_rate_bp = 0 and not held and date >= ${addDays(today(), -365)}::date`;
+      if (n(noVat!.n) > 0)
+        warn(
+          `${n(noVat!.n)} of Sorted’s invoices in the last year (${rand(n(noVat!.t))}) carry no VAT though this business is registered for it: they’re in no field of the VAT201. Whether they should carry VAT, and how to put it right, is for you and your accountant`,
+        );
+    }
   }
 
   // ---------------------------------------------------------------- agreed years

@@ -1,5 +1,5 @@
 /** Usage billing (docs/USAGE.md): a service's months in, each client invoiced, the supplier's invoice checked. */
-import { compareUsage, monthLastDay, priceOn, readSupplierUsage, usageMonthInput, type UsagePrice } from '@shap/shared';
+import { compareUsage, MAX_SUPPLIER_ROWS, MAX_USAGE_COUNT, monthLastDay, priceOn, readSupplierUsage, usageMonthInput, type UsagePrice } from '@shap/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseCsv } from '../src/modules/clients.js';
 import { appVersion } from '../src/modules/system.js';
@@ -40,6 +40,39 @@ describe('the parts, without a database', () => {
     ]);
     const agreed = compareUsage([{ reference: '0123456', clientName: 'Made-up Practice', kind: 'claim', count: 41 }], read.lines.slice(0, 1), prices, '2026-11');
     expect(agreed.map((r) => r.ok)).toEqual([true]);
+  });
+
+  // From 1.34's reviews.
+  it('reads the count from the count’s column, not from a “Practice number”', () => {
+    const read = readSupplierUsage(parseCsv('Practice number,Type,Count\n0123456,Claim txn,7\n'));
+    expect(read.lines).toEqual([{ reference: '0123456', name: 'Claim txn', count: 7, amountCents: null }]);
+  });
+
+  it('adds up two sources with the same reference and kind', () => {
+    const rows = compareUsage(
+      [
+        { reference: '0123456', clientName: 'Made-up Practice', kind: 'claim', count: 10 },
+        { reference: '0123456', clientName: 'Made-up Practice', kind: 'claim', count: 5 },
+      ],
+      [{ reference: '0123456', name: 'Claim txn', count: 15, amountCents: null }],
+      prices,
+      '2026-11',
+    );
+    expect(rows).toEqual([expect.objectContaining({ ours: 15, theirs: 15, ok: true })]);
+  });
+
+  it('takes no more of a kind than an invoice line holds, and no more rows than it can check quickly', () => {
+    expect(usageMonthInput.safeParse({ month: '2026-11', lines: [{ kind: 'claim', count: MAX_USAGE_COUNT }] }).success).toBe(true);
+    expect(usageMonthInput.safeParse({ month: '2026-11', lines: [{ kind: 'claim', count: MAX_USAGE_COUNT + 1 }] }).success).toBe(false);
+    const big = ['Account,Type,Count', ...Array.from({ length: MAX_SUPPLIER_ROWS + 1 }, (_, i) => `${i},Claim txn,1`)].join('\n');
+    expect(readSupplierUsage(parseCsv(big)).why).toMatch(/more than/);
+    // The most rows against the most prices: quick, not a held-up server.
+    const many: UsagePrice[] = Array.from({ length: 500 }, (_, i) => ({ kind: `k${i}`, label: `Kind ${i}`, chargeCents: 1, costCents: 1, supplierName: `Kind ${i}`, fromDate: '2026-01-01' }));
+    const rows = Array.from({ length: MAX_SUPPLIER_ROWS }, (_, i) => ({ reference: `R${i % 2000}`, name: `Kind ${i % 600}`, count: 1, amountCents: null }));
+    const ours = Array.from({ length: 2000 }, (_, i) => ({ reference: `R${i}`, clientName: `Client ${i}`, kind: `k${i % 500}`, count: 1 }));
+    const started = Date.now();
+    compareUsage(ours, rows, many, '2026-11');
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 });
 
@@ -159,6 +192,13 @@ describe('usage billing', () => {
     expect(env.mails.slice(before).map((x) => x.to)).toEqual(['accounts@made-up-practice.example']);
   });
 
+  it('takes a month sent again without a kind it had none of as the same month', async () => {
+    expect((await send({ month: ym(7), lines: [{ kind: 'claim', count: 4 }, { kind: 'membership_check', count: 0 }] })).statusCode).toBe(201);
+    const again = await send({ month: ym(7), lines: [{ kind: 'claim', count: 4 }] });
+    expect(again.statusCode, again.body).toBe(200);
+    expect(again.json()).toMatchObject({ already: true });
+  });
+
   it('stops an old key when a new one is made, and a stopped source’s key', async () => {
     const old = key;
     expect((await owner.call({ method: 'POST', url: `/api/usage/sources/${sourceId}/key`, payload: {} })).statusCode).toBe(400);
@@ -191,6 +231,31 @@ describe('usage billing', () => {
     const res = await env.app.inject({ method: 'POST', url: '/api/usage/month', payload: { month: ym(6), lines: [{ kind: 'claim', count: 2 }] }, headers: { authorization: `Bearer ${key}` } });
     expect(res.statusCode, res.body).toBe(201);
     expect(appVersion()).toBeTruthy();
+  });
+
+  it('keeps the draft when the client lacks what a tax invoice must show, and says why', async () => {
+    await env.sql`update settings set vat_registered = true, vat_number = '4123456784'`;
+    const bare = (await owner.post('/api/clients', { name: 'Made-up Clinic Without An Address', email: 'clinic@made-up.example' })).id;
+    const made = await owner.post<{ id: string; key: string }>('/api/usage/sources', { clientId: bare, name: 'Claims switching (bare)', reference: '7654321', send: true, password: 'test-password-1' });
+    // A tax invoice over R5 000 must show the recipient's address (VAT Act s20(4)).
+    await owner.post('/api/usage/prices', { kind: 'big', label: 'Big things', chargeCents: 600_000, fromDate: '2020-01-01' });
+    const r = await send({ month: ym(8), lines: [{ kind: 'big', count: 1 }] }, made.key);
+    expect(r.statusCode, r.body).toBe(201);
+    const [m] = await env.sql<{ documentId: string | null; problem: string | null }[]>`select document_id, problem from usage_months where source_id = ${made.id}`;
+    expect(m!.documentId).not.toBeNull();
+    expect(m!.problem).toMatch(/left as a draft/);
+    const doc = await owner.get(`/api/documents/${m!.documentId}`);
+    expect((doc.doc ?? doc).status).toBe('draft');
+    await env.sql`update settings set vat_registered = false, vat_number = ''`;
+    await owner.post(`/api/documents/${m!.documentId}`, {}, 'DELETE');
+  });
+
+  it('keeps no more than its share of prices', async () => {
+    await env.sql`insert into usage_prices (kind, label, charge_cents, from_date) select 'p' || g, 'Price ' || g, 1, '2020-01-01' from generate_series(1, 500) g`;
+    const r = await owner.call({ method: 'POST', url: '/api/usage/prices', payload: { kind: 'one_more', label: 'One more', chargeCents: 1, fromDate: '2020-01-01' } });
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toMatch(/500 prices already/);
+    await env.sql`delete from usage_prices where kind like 'p%' and label like 'Price %'`;
   });
 
   it('leaves the books clean', async () => {

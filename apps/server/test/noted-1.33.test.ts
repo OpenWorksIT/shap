@@ -78,7 +78,7 @@ describe('the forecast’s VAT (figures)', () => {
       await b.input(b.last.start, 400_000);
       const f = await cashForecast(b.env.sql, now);
       expect(vatOf(f)).toEqual([{ date: now, cents: -200_000 }]);
-      expect(f.items.find((x) => x.kind === 'vat')!.label).toMatch(/less the refund of R\s?4 000\.00 SARS keeps against it/);
+      expect(f.items.find((x) => x.kind === 'vat')!.label).toMatch(/less the refund of R\s?4 000\.00, taken as kept by SARS against it \(SARS may set a refund off against tax overdue: TAA s191; check your SARS statement\)/);
       await expectCleanAudit(b.env.sql);
     } finally {
       await b.env.close();

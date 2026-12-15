@@ -59,7 +59,7 @@ the sales to be seen): ticking one ticks the other.
 | | Capture and change any cost (supplier invoices with VAT, bills, splitting, merging, tidying) | See all costs |
 | | Pay bills | See all costs |
 | | Log trips in the travel logbook | |
-| Payroll | See payroll and payslips | |
+| Payroll | See payroll and payslips (not employees' bank details or what SARS's certificates ask of them: their bank account, home address and cellphone, which only whoever runs payroll sees) | |
 | | Run payroll (employees, pay runs, SARS payments) | See payroll |
 | Accounts & reports | Reports, VAT201 and the ledger (every report and the books, read only, and the statements; the ledger names each worker's days and wages; the cash-flow forecast and the budgets; without payroll too, the forecast's salaries and EMP201 go on for everyone who hasn't left yet) | See days worked and wages |
 | | Bank statements (bring them in, tick off what's captured, and capture what isn't: costs, payments received; so it also lets them delete or merge costs and write off invoices; and the rules that fill in a line) | Reports, Capture and change any cost, Record what's paid |

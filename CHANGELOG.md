@@ -15,8 +15,9 @@ entries newer than the version you're running before you update.
   business runs for its clients and pays a supplier for: the service sends each client's month once
   it's over, with that client's key, and Shap makes the client's invoice for it at once, at the
   prices set here (a fixed line for running it, if there is one, and each kind used), issued and
-  emailed or left as a draft. A month comes in once and doesn't change; one that can't be invoiced
-  yet (no price, a closed period) says why, for someone to put right. **Check a supplier's
+  emailed or left as a draft. A month comes in once and doesn't change; one Shap can't issue as it
+  came (a kind with no price, a closed period) is left as a draft that says why, for someone to put
+  right. **Check a supplier's
   invoice** lines the supplier's breakdown up with what came in, client by client, and changes
   nothing. docs/USAGE.md.
 
@@ -45,7 +46,7 @@ entries newer than the version you're running before you update.
   owed at its end (IFRS for SMEs 28.6) against salaries; the books audit and the statements' checks
   say when it's missing or the records have changed since. It isn't deductible until paid (s7B):
   the tax pack and the statements' tax estimate add the year's increase back. Figures from the leave
-  records, for you and your accountant to check: Shap isn't a labour adviser. docs/LEAVE.md.
+  records, for you and your accountant to check: Shap isn't a labour practitioner. docs/LEAVE.md.
 - **The EMP501's certificates as a file for e@syFile.** Payroll → SARS → EMP501: once the details
   SARS asks for are in (yours under "Your details for SARS": the contact person, the SIC7 code and
   the street address; each employee's under Employees, "For their tax certificate": names, date of
@@ -71,9 +72,10 @@ entries newer than the version you're running before you update.
   - The forecast's VAT: a refund that came in during the last period for an older one is taken
     against the older period only, never against the last period's or this one's (it could
     understate the VAT owed for an ended period); and when nothing has come in, the overdue debt is
-    as much as the refunds owed, and SARS has had the refund to pay (21 business days after its
-    VAT201 was due), the refund is taken as kept against the debt (TAA s191), and the forecast says
-    so (check your SARS statement).
+    as much as the refunds owed, and 21 business days have passed since its VAT201 was due (SARS
+    owes interest on a refund it hasn't paid within 21 business days of receiving the return: VAT
+    Act s45(1); Shap doesn't know when the return went in), the refund is taken as kept against the
+    debt (TAA s191), and the forecast says so (check your SARS statement).
   - The forecast takes dividends tax owed in the books beyond your DTR01s (brought in when moving
     in, or a journal) as going out now, as it does PAYE; and a worker's advance comes off other
     amounts owed on the wages account only when it was paid since they came onto it.
@@ -84,6 +86,40 @@ entries newer than the version you're running before you update.
   - Moving a used payment account onto an account on another line of the statements is refused
     (between two lines off cash, or from cash to a bank overdraft), as onto or off the cash line
     was: change the account's line instead, after checking with your accountant.
+- **What 1.34's five reviews found, put right** (CPDAUDIT.md section 7):
+  - The file shared with Shap Pocket leaves out employees' tax details and your details for SARS;
+    and staff who can't run payroll no longer get employees' tax or bank details with the list.
+  - From Sorted: a medical aid's shortfall the practice accepted comes off revenue (its own account,
+    "Medical aid shortfalls accepted"), and only a bad debt is in "Bad debts written off"; fees go
+    to the discipline's account only for the disciplines Shap knows; an answer with anything dated
+    outside the days asked for is refused; the VAT on an invoice is checked against the rate on its
+    day; what was owed when the link started is posted on its first day, and only once (linking the
+    same practice again carries on); a day's figures are checked against what Sorted says was owed
+    before it. Patients' accounts count in debtor days on Home and as money in on the forecast, and
+    a VAT vendor is warned of Sorted invoices without VAT (on From Sorted, the VAT201 and in the
+    books audit).
+  - Usage billing: a supplier's file is matched on its headings exactly first and each column used
+    once, with limits on its size; the same client twice is added up; a month sent again with a
+    kind at nought is the same month; a month that can't be issued (a closed period) is kept as a
+    draft that says why. The statements list usage up to the year end invoiced after it, with the
+    supplier's cost for the same months, for your accountant to accrue (IFRS for SMEs 23.14).
+  - Leave: the day's pay uses the month's full salary (a pay line typed lower for unpaid days
+    doesn't lower it); someone who has left is counted to their last day paid; balances are to the
+    cent; someone already on payroll without what they were owed given says so. The leave pay owed
+    is checked against the books (the books audit and the statements, IFRS for SMEs 28.6), and the
+    directors' share of it is worked from the year before's booking.
+  - The e@syFile file: initials are the letters A to Z only (accents dropped), an employee with no
+    tax number and an exempt income gives SARS's reason 08, a postal code abroad is cleaned, and
+    certificates with medical aid are left out (with a note saying so) until Shap has the medical
+    scheme fees tax credit's figures SARS asks for: type those in on e@syFile.
+  - Provisional tax paid for a later year isn't taken as paid for this one (the forecast and the
+    income tax statement check).
+  - The statements' bad debts and their check of invoices more than a year overdue (IFRS for SMEs
+    11.21) count Sorted's patients' accounts.
+  - SARS statements: the newest 60 are shown, each checked against the books; older ones are kept.
+  - Words: Leave says it's an aid, not advice, and Shap isn't a labour practitioner; the setup
+    cautions name leave; the usage, From Sorted, VAT201 and Practice pages say plainly what Shap
+    does and doesn't do.
 
 ## 1.33.0 (21 November 2026)
 

@@ -71,6 +71,8 @@ describe('the e@syFile file, made', () => {
     expect(birthDateFromId('8001015009087', 2026)).toBe('1980-01-01');
     expect(birthDateFromId('8001015009088', 2026)).toBeNull(); // doesn't add up
     expect(initialsOf('Thandi Grace-Naledi')).toBe('TGN');
+    // A to Z only (SARS refuses accented letters in 3050): 1.34's SARS review.
+    expect(initialsOf('Élise Anné')).toBe('EA');
     expect(certificateNumber('7230767891', 2027, '08', 42)).toBe('723076789120270800000000000042');
     expect(certificateNumber('7230767891', 2027, '08', 42)).toHaveLength(30);
   });
@@ -125,6 +127,21 @@ describe('the e@syFile file, made', () => {
     // No zero amounts but UIF and SDL; no negatives.
     for (const row of rows) for (const [, v] of fields(row)) expect(v).not.toMatch(/^-/);
     expect(value(it3, 3605)).toBeUndefined();
+  });
+
+  it('gives an IT3(a) with no tax because of the medical credit reason 08, with the tax number SARS then needs', () => {
+    const it3a = certificate({ type: 'IT3(a)', payeCents: 0, noTaxReason: '08', taxNumber: undefined });
+    expect(certificateProblems(it3a)).toContain('Their income tax number (no tax because of the medical scheme fees tax credit: SARS needs it then)');
+    const rows = easyfileText(employer(), [{ ...it3a, taxNumber: '0001339050' }]).trimEnd().split('\r\n');
+    expect(value(rows[1]!, 4150)).toBe('08');
+    expect(value(easyfileText(employer(), [certificate({ type: 'IT3(a)', payeCents: 0 })]).split('\r\n')[1]!, 4150)).toBe('02');
+  });
+
+  it('keeps a postal code abroad to letters and digits, so it can’t break out of its quotes', () => {
+    const abroad = certificate({ residential: { street: 'Made-up Road', city: 'Harare', postalCode: '1",4102,"', country: 'ZW' } });
+    const row = easyfileText(employer(), [abroad]).split('\r\n')[1]!;
+    expect(value(row, 3217)).toBe('"14102"');
+    expect(value(row, 3285)).toBe('"ZW"');
   });
 
   it('says what stops the file, in words', () => {
@@ -291,6 +308,20 @@ describe('the e@syFile file, from the payroll', () => {
     // In the audit log: the file carries ID, tax and bank account numbers.
     const log = await me.get('/api/audit?entity=easyfile&limit=1');
     expect(log.items[0]).toMatchObject({ action: 'export', entity: 'easyfile', details: { taxYear: 2027, kind: 'interim', certificates: 2, test: true } });
+  });
+
+  it('leaves out the certificate of someone with the medical scheme fees tax credit, and says why', async () => {
+    const before = (await me.get('/api/payroll/emp501?year=2027&kind=interim')).easyfile.employees.find((x: { id: string }) => x.id === thandi.id);
+    expect(before.leftOut ?? null).toBeNull();
+    await env.sql`update employees set medical_members = 2 where id = ${String(thandi.id)}`;
+    const e = await me.get('/api/payroll/emp501?year=2027&kind=interim');
+    expect(e.easyfile.employees.find((x: { id: string }) => x.id === thandi.id).leftOut).toMatch(/codes 4005 and 4116\). Capture their certificate in e@syFile/);
+    const res = await me.call({ method: 'GET', url: '/api/payroll/emp501/easyfile?year=2027&kind=annual' });
+    expect(res.statusCode).toBe(200);
+    const text = res.rawPayload.toString('latin1');
+    expect(text).not.toContain('"Mokoena"');
+    expect(text).toContain('"Dlamini"');
+    await env.sql`update employees set medical_members = 0 where id = ${String(thandi.id)}`;
   });
 
   it('is made only by someone who may run the payroll', async () => {

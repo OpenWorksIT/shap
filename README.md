@@ -101,7 +101,7 @@ The name is the shaka: thumb and pinky out, *shap, all good*.
   the practice makes in its Sorted, and the patients' side of its books comes in by itself every
   few hours: invoices and credit notes (fees by discipline, and their VAT, on the VAT201),
   payments (in accounts of their own until the bank statement shows them arrive) and write-offs,
-  each day checked against Sorted's own totals. Never anything about a patient. See
+  each day checked against Sorted's own totals. Never a patient's name, ID or membership number, contact details or diagnosis. See
   [docs/SORTED.md](docs/SORTED.md).
 - **Usage billing** (optional). For a service the business runs for its clients: the service sends
   each client's month once it's over, with that client's key, and Shap invoices the client at the

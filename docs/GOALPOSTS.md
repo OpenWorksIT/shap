@@ -57,7 +57,7 @@ Started in November 2026 from the gaps people named, less what Shap already does
 | Manufacturing: bills of materials and production runs | High | Work in progress and the cost of what's made, on top of the stock model |
 | Syncing Shap Pocket between devices | High | Pocket has no server, and nothing personal leaves the phone without the owner's yes: syncing needs a way that keeps that (the owner's own Shap, or encrypted end to end) and merges two phones' books |
 | Group reporting for related companies | High | Consolidating companies that each have their own database, and taking out what they sell each other |
-| Filing returns straight to SARS from Shap Accountant, for a practice's clients | High | Being considered, on hold until OpenWorks IT has a non-profit company (NPC) to run it. Until then Shap prepares the figures and files (the EMP501 file for e@syFile) and the practice files them |
+| Filing returns straight to SARS from Shap Accountant, for a practice's clients | High | Being considered, on hold until OpenWorks IT has a non-profit company (NPC) to run it. No promise, and no date. Until then Shap prepares the figures and the files (the EMP501 file for e@syFile), and the practice files them itself |
 
 ## Not planned, and why
 

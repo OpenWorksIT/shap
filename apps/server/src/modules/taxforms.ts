@@ -101,7 +101,26 @@ export function registerTaxFormRoutes(app: FastifyInstance, ctx: Ctx): void {
     const imp = await importedVat(sql, period.start, period.end);
     // VAT on journals typed in: not in the boxes, said so beside them.
     const hand = await handVat(sql, period.start, period.end);
-    return { category: cat, registered: settings.vatRegistered, vatNumber: settings.vatNumber, period, due: vat201Due(period.end), periods, fields: await vat201(sql, period.start, period.end), importedVatCents: imp.cents, importedVatLines: imp.lines, handVatAddedCents: hand.addedCents, handVatOffCents: hand.offCents, handVatLines: hand.lines };
+    // A linked practice's Sorted: its tax invoices in fields 1 and 4, and those without VAT in none.
+    const [srt] = await sql<{ withVat: number; noVat: number; noVatCents: string }[]>`
+      select count(*) filter (where vat_rate_bp > 0)::int as with_vat, count(*) filter (where vat_rate_bp = 0 and kind = 'invoice')::int as no_vat,
+        coalesce(sum(total_cents) filter (where vat_rate_bp = 0 and kind = 'invoice'), 0)::bigint::text as no_vat_cents
+      from sorted_entries where kind in ('invoice', 'credit_note') and not held and date between ${period.start}::date and ${period.end}::date`;
+    return {
+      category: cat,
+      registered: settings.vatRegistered,
+      vatNumber: settings.vatNumber,
+      period,
+      due: vat201Due(period.end),
+      periods,
+      fields: await vat201(sql, period.start, period.end),
+      importedVatCents: imp.cents,
+      importedVatLines: imp.lines,
+      handVatAddedCents: hand.addedCents,
+      handVatOffCents: hand.offCents,
+      handVatLines: hand.lines,
+      sorted: srt!.withVat || srt!.noVat ? { withVat: srt!.withVat, noVat: srt!.noVat, noVatCents: Number(srt!.noVatCents) } : null,
+    };
   });
 
   /** Turnover tax for a year of assessment: turnover so far, the year projected, the two interim payments. */

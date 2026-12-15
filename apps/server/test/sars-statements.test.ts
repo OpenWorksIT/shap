@@ -116,6 +116,17 @@ describe('a VAT statement', () => {
     const log = await env.sql<{ action: string }[]>`select action from audit_log where entity = 'sars_statement' order by id`;
     expect(log.map((l) => l.action)).toEqual(['create', 'create', 'create', 'delete', 'delete']);
   });
+
+  it('shows the newest 60, each checked against the books, and counts the older ones kept', async () => {
+    // From 1.34's security review: years of statements were each checked on every look.
+    const days = Array.from({ length: 64 }, (_, k) => addMonths(now, -(k + 1)));
+    for (const d of days) await env.sql`insert into sars_statements (kind, statement_date, balance_cents, last_period, note) values ('paye', ${d}, 1000, ${monthEnd(addMonths(d, -1))}, '')`;
+    const r = await owner.get('/api/sars-statements');
+    expect(r.statements).toHaveLength(60);
+    expect(r.statements[0].statementDate).toBe(days[0]);
+    expect(r.older).toBe(4);
+    await env.sql`delete from sars_statements`;
+  });
 });
 
 describe('a PAYE statement (EMPSA) and an income tax one', () => {
@@ -183,5 +194,14 @@ describe('a PAYE statement (EMPSA) and an income tax one', () => {
     const it = (await owner.get('/api/sars-statements')).statements.find((s: { kind: string }) => s.kind === 'income_tax');
     // Nothing in the books' income tax account on its day: all of SARS's is the difference.
     expect(it.check).toMatchObject({ booksCents: 0, differenceCents: 500_000 });
+    // Provisional tax for a later year (1.34's SARS review): on SARS's provisional tax statement
+    // until that year is assessed, so it doesn't pay what this statement shows owing.
+    const later = addMonths(`${year.slice(0, 7)}-01`, 12).slice(0, 7);
+    await owner.post('/api/sars-payments', { kind: 'irp6', period: later, date: addDays(S, 2), amountCents: 150_000, sourceId: bank });
+    expect(of(await cashForecast(env.sql, now), 'income_tax')).toEqual([{ date: now, cents: -300_000 }]);
+    // Paid before the statement for a later year: not in the books' figure for it either.
+    await owner.post('/api/sars-payments', { kind: 'irp6', period: later, date: addDays(S, -3), amountCents: 70_000, sourceId: bank });
+    const again = (await owner.get('/api/sars-statements')).statements.find((s: { kind: string }) => s.kind === 'income_tax');
+    expect(again.check).toMatchObject({ booksCents: 0, differenceCents: 500_000 });
   });
 });

@@ -3,7 +3,7 @@
 **Payroll → Leave.** Shap keeps each employee's leave: what's recorded, the balances worked out
 from it, unpaid days off the month's pay run, annual leave paid out when someone leaves, and the
 annual leave pay owed at a year end in the books. Shap does the sums from what's recorded and the
-BCEA's least. It isn't a labour adviser or an accountant: what a business owes its people (a
+BCEA's least. It isn't a labour practitioner or an accountant: what a business owes its people (a
 sectoral determination, a bargaining council agreement, the contract) is the owner's to check with
 theirs. The rules are in `packages/shared/src/leave.ts`; the records in `apps/server/src/lib/leave.ts`
 and `modules/leave.ts`.
@@ -27,33 +27,51 @@ the reason: a correction, extra days given, leave paid out some other way.
 **Someone already on payroll** when leave came in (1.34) has their leave records start that day,
 with nothing owed until the owner gives what was owed then (Employees → their leave: the annual
 leave owed, and the sick and family responsibility days already taken in the cycles running then).
-Counting from their start date with nothing recorded would say they'd never had leave.
+Counting from their start date with nothing recorded would say they'd never had leave. Until the
+owner saves them from Employees (even with nothing owed), Leave says so above everyone, and on the
+person: their balances, payslips and leave paid out on leaving would be short.
+
+**Someone no longer employed** with no leaving day given has their leave stop at the end of their
+last final pay run's month (or where their leave records start): give the leaving day to be exact.
 
 ## In the pay run
 
 - **Unpaid leave** in the run's month comes off the salary at a day's pay: BCEA s35(3) makes a month
   four and one-third weeks, so a day is the monthly salary × 3 ÷ 13 ÷ the days worked in a week.
-  Never more than the month's salary. `pay_lines.salary_cents` stays the full salary; the deduction
-  is `unpaid_leave_cents`. IRP5 code 3601 is the salary less it.
+  Never more than the month's salary. The month's full salary (`pay_lines.monthly_salary_cents`)
+  is kept apart from what the month paid (`salary_cents`, lowered for a part month), so a day's pay
+  is always the full month's. The deduction is `unpaid_leave_cents`. IRP5 code 3601 is the salary
+  less it.
 - **Leaving in the month:** the annual leave owed on the last day is paid out (s40), at a day's pay,
   unless the owner gives the days. It's an annual payment for PAYE (SARS: leave pay on resignation
   is an annual payment, IRP5 code 3605) and counts for UIF.
 - A draft run picks up leave as it's recorded; a final one doesn't change (reopen it).
-- The payslip shows the unpaid days and leave paid out, and the balances at the month's end.
+- The payslip shows the unpaid days and leave paid out (to the hundredth of a day, as the amounts
+  are worked out), and the balances at the month's end.
 
 ## In the books
 
 Annual leave owed at a year end is a liability (IFRS for SMEs 28.6: accumulating compensated
 absences, at the undiscounted additional amount the business expects to pay, presented as a
 current liability). It's an accrual, within trade and other payables (account 2630 Leave pay owed).
-Sick, family responsibility and parents' leave isn't paid out, so nothing is owed for it (28.7: the
-cost is recognised when the absence happens).
+Sick, family responsibility and parents' leave isn't owed at a year end: the BCEA gives a sick leave
+cycle's days at its start (s22), so leave earned isn't building up to be paid (28.7: the cost is
+recognised when the absence happens). Whether a business's own terms change that is the accountant's.
 
 The owner **books it** once the year has ended (Payroll → Leave): one journal at the year end (kind
 `leave_pay`) moves Leave pay owed to what the leave records say, against salaries (a director's part
 against their remuneration). Booked again, it's replaced, and any later year booked from it is too.
-The books audit says when the leave records have changed since, or when a year end has leave owed
-and nothing booked; the statements' checks show it.
+The books audit says when the leave records have changed since, or when the last year end's leave
+records and Leave pay owed differ with nothing booked; the statements' check compares Leave pay owed
+itself with the records at the year end. Each line multiplies out: the days, the day's pay to the
+cent, and the amount.
+
+The **first booking** knows only Shap's records: leave earned before they started for someone is in
+them only once it's given; a provision the accountant already keeps on another account would count
+twice (take it out); and leave earned in earlier years all lands in that year's salaries, which may
+be a prior period error for the accountant to decide (IFRS for SMEs 10.19 to 10.23). The directors'
+share of the change is worked from what Leave pay owed held before: the year before's booking, or
+the leave records then.
 
 **Tax:** leave pay is variable remuneration, incurred only when paid (Income Tax Act s7B), so the
 year's increase in leave pay owed isn't deductible: the tax pack, the statements' tax estimate and

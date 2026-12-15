@@ -4,7 +4,7 @@
  */
 import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AGE_BAND_LABELS, formatDate, formatZar, idNumberProblem, latePayNote, taxNumberProblem, todayIso, type AgeBand, entity, paysOutProfit, bceaAnnualDays, formatDays } from '@shap/shared';
+import { AGE_BAND_LABELS, formatDate, formatZar, idNumberProblem, latePayNote, taxNumberProblem, todayIso, type AgeBand, entity, paysOutProfit, bceaAnnualDays, formatDays, formatDaysExact } from '@shap/shared';
 import { LeaveTab } from './Leave';
 import { FileButton } from '../components/Files';
 import { PageHead } from '../components/Shell';
@@ -306,8 +306,8 @@ function RunDrawer({ id, onClose }: { id: string; onClose: () => void }) {
                     {l.overtimeCents > 0 && <div className="xs muted">+ {formatZar(l.overtimeCents)} overtime</div>}
                     {l.commissionCents > 0 && <div className="xs muted">+ {formatZar(l.commissionCents)} commission</div>}
                     {l.extraCents > 0 && <div className="xs muted">+ {formatZar(l.extraCents)} {l.note || 'bonus'}</div>}
-                    {Number(l.unpaidLeaveCents) > 0 && <div className="xs muted">− {formatZar(Number(l.unpaidLeaveCents))} unpaid leave ({formatDays(Number(l.unpaidLeaveDays))})</div>}
-                    {Number(l.leavePaidOutCents) > 0 && <div className="xs muted">+ {formatZar(Number(l.leavePaidOutCents))} annual leave paid out ({formatDays(Number(l.leavePaidOutDays))})</div>}
+                    {Number(l.unpaidLeaveCents) > 0 && <div className="xs muted">− {formatZar(Number(l.unpaidLeaveCents))} unpaid leave ({formatDaysExact(Number(l.unpaidLeaveDays))})</div>}
+                    {Number(l.leavePaidOutCents) > 0 && <div className="xs muted">+ {formatZar(Number(l.leavePaidOutCents))} annual leave paid out ({formatDaysExact(Number(l.leavePaidOutDays))})</div>}
                   </td>
                   <td className="num hide-sm"><Money cents={l.grossCents} /></td>
                   <td className="num"><Money cents={l.payeCents} /></td>
@@ -393,7 +393,7 @@ function LineDrawer({ line, period, onClose, onSave, onRemove }: { line: Line; p
         {leaving && (
           <Field
             label="Annual leave paid out on leaving (days)"
-            hint={`They leave on ${formatDate(line.endDate)}: the leave records have ${formatDays(Number(line.leavePaidOutDays))} owed then (${formatZar(Number(line.leavePaidOutCents))}), taxed as an annual payment. Leave it empty for that; give the days if they differ.`}
+            hint={`They leave on ${formatDate(line.endDate)}: the leave records have ${formatDaysExact(Number(line.leavePaidOutDays))} owed then (${formatZar(Number(line.leavePaidOutCents))}), taxed as an annual payment. Leave it empty for that; give the days if they differ.`}
           >
             {(p) => <input {...p} className="input" type="number" min={0} step={0.5} value={outDays} onChange={(e) => setOutDays(e.target.value)} placeholder={String(Number(line.leavePaidOutDays))} />}
           </Field>
@@ -601,7 +601,7 @@ function EmployeeDrawer({ employee: e, onClose, onSaved }: { employee: Employee 
               </>
             )}
             <Field label="Their cellphone (optional)">{(p) => <input {...p} className="input" inputMode="tel" maxLength={20} value={t.cell} onChange={(x) => setTax('cell', x.target.value)} />}</Field>
-            <Field label="Their e-mail (optional)">{(p) => <input {...p} className="input" type="email" maxLength={70} value={t.email} onChange={(x) => setTax('email', x.target.value)} />}</Field>
+            <Field label="Their email (optional)">{(p) => <input {...p} className="input" type="email" maxLength={70} value={t.email} onChange={(x) => setTax('email', x.target.value)} />}</Field>
           </div>
           <strong className="small">Where they live</strong>
           <AddressFields value={t.residential} onChange={(a) => setTax('residential', a)} what="Their" />
@@ -957,7 +957,7 @@ interface Emp501Data {
   employees: { id: string; name: string; certificate: 'IRP5' | 'IT3(a)'; taxNumber: string; periodFrom: string; periodTo: string; codes: Record<string, number>; problems: string[] }[];
   differences: { unpaidCents: number; payeCents: number; uifCents: number; sdlCents: number };
   /** What the e@syFile file still needs: the employer's details and each employee's. */
-  easyfile: { employer: string[]; employees: { id: string; problems: string[] }[] };
+  easyfile: { employer: string[]; employees: { id: string; problems: string[]; leftOut?: string | null }[] };
 }
 
 const lower = (p: string) => p.charAt(0).toLowerCase() + p.slice(1);
@@ -1126,8 +1126,10 @@ function Emp501() {
                       </div>
                     ))}
                     {(() => {
+                      const ef = data.easyfile.employees.find((x) => x.id === e.id);
+                      if (ef?.leftOut) return <div className="xs muted">{ef.leftOut}</div>;
                       // The tax and ID number problems are shown above already.
-                      const more = (data.easyfile.employees.find((x) => x.id === e.id)?.problems ?? []).filter((p) => !(e.problems.length && /income tax number|ID number|passport number/.test(p)));
+                      const more = (ef?.problems ?? []).filter((p) => !(e.problems.length && /income tax number|ID number|passport number/.test(p)));
                       return more.length > 0 ? <div className="xs muted">For the e@syFile file: {more.map(lower).join('; ')} (on their details in Employees)</div> : null;
                     })()}
                   </span>
@@ -1137,7 +1139,7 @@ function Emp501() {
             <div className="stack" style={{ gap: 6 }}>
               <strong className="small">The e@syFile import file</strong>
               <p className="xs muted">
-                Instead of typing each certificate into e@syFile Employer, import this file there: it holds the certificates with SARS’s codes and the details SARS asks for. e@syFile checks it as it imports;
+                Instead of typing each certificate into e@syFile Employer, import this file there: it holds the certificates with SARS’s codes and the details SARS asks for. e@syFile checks its layout as it imports, not whether the figures are right:
                 you check the certificates and submit the EMP501 there. Each certificate keeps its number if you make the file again.
               </p>
               {data.easyfile.employer.length > 0 && (

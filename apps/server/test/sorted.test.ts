@@ -7,10 +7,11 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { addDays, SORTED_EVERY_HOURS, SORTED_WHAT_HAPPENS, sortedFeesName } from '@shap/shared';
+import { addDays, formatDate, SORTED_EVERY_HOURS, SORTED_WHAT_HAPPENS, sortedFeesName } from '@shap/shared';
 import { today } from '../src/lib/books.js';
 import { bringSorted, sortedTick } from '../src/modules/sorted.js';
 import { vat201 } from '../src/modules/taxforms.js';
+import { cashForecast } from '../src/modules/forecast.js';
 import { expectCleanAudit, login, setup, type TestEnv } from './helpers.js';
 
 type Session = Awaited<ReturnType<typeof login>>;
@@ -24,7 +25,7 @@ const OPENING = 250_000;
 interface Inv { number: string; date: string; account: string; discipline: string; exclVatCents: number; vatCents: number; vatRateBp: number; totalCents: number }
 interface Cn { number: string; date: string; invoice: string; discipline: string; exclVatCents: number; vatCents: number; totalCents: number }
 interface Pay { id: string; date: string; invoice: string; method: string; amountCents: number }
-interface Off { id: string; date: string; invoice: string; amountCents: number }
+interface Off { id: string; date: string; invoice: string; amountCents: number; kind?: 'shortfall' | 'bad_debt' }
 const books = {
   invoices: [
     { number: 'INV-000101', date: d(1), account: 'private', discipline: 'psychology', exclVatCents: 78_261, vatCents: 11_739, vatRateBp: 1500, totalCents: 90_000 },
@@ -47,6 +48,12 @@ const sorted = {
   skew: 0,
   vatRegistered: true,
   unlinked: false,
+  /** Something beside a day's totals that Shap mustn't keep (from 1.34's security review). */
+  extra: null as Record<string, unknown> | null,
+  /** A record dated outside the days asked for. */
+  stray: false,
+  /** What Sorted says was owed before the days asked for, off by this much (a change further back). */
+  owedSkew: 0,
 };
 const inRange = <T extends { date: string }>(xs: T[], from: string, to: string) => xs.filter((x) => x.date >= from && x.date <= to);
 const sum = (xs: { totalCents?: number; amountCents?: number }[]) => xs.reduce((t, x) => t + (x.totalCents ?? x.amountCents ?? 0), 0);
@@ -64,6 +71,7 @@ function answer(path: string): unknown {
     const inv = on(books.invoices);
     const cn = on(books.creditNotes);
     days.push({
+      ...(sorted.extra ?? {}),
       date: x,
       invoiced: sum(inv) + (x === d(1) ? sorted.skew : 0),
       invoicedVat: inv.reduce((t, i) => t + i.vatCents, 0),
@@ -77,11 +85,11 @@ function answer(path: string): unknown {
     api: 1,
     from,
     to,
-    owedBeforeCents: owedBefore,
+    owedBeforeCents: owedBefore + sorted.owedSkew,
     days,
     invoices: inRange(books.invoices, from, to),
     creditNotes: inRange(books.creditNotes, from, to),
-    payments: inRange(books.payments, from, to),
+    payments: [...inRange(books.payments, from, to), ...(sorted.stray ? [{ id: 'f'.repeat(32), date: addDays(to, 1), invoice: 'INV-000101', method: 'cash', amountCents: 1_000 }] : [])],
     writeOffs: inRange(books.writeOffs, from, to),
   };
 }
@@ -147,7 +155,12 @@ describe('a practice’s Sorted, linked', () => {
   });
 
   it('uses the link once, sending only this business’s name and address, and brings the books in', async () => {
+    // The day before the first day is closed (a month-end lock, say): the opening balance still comes in, dated the first day.
+    await env.sql`update settings set lock_date = ${addDays(start, -1)}`;
     const r = await owner.post('/api/sorted/link', { link: `${base}/link#${CODE}`, startsOn: start });
+    await env.sql`update settings set lock_date = null`;
+    const [opening] = await env.sql<{ date: string; held: boolean }[]>`select date::text, held from sorted_entries where kind = 'opening'`;
+    expect(opening).toEqual({ date: start, held: false });
     expect(r).toMatchObject({ practiceName: 'Greenacres Health (made up)', brought: 8 });
     expect(sorted.calls[0]).toEqual({ method: 'POST', path: '/api/link/shap/redeem', auth: '', body: { code: CODE, name: 'Made-up Practice Books (Pty) Ltd', url: 'https://books.made-up-practice.example', api: 1 } });
     // From then on, with the credential, and only asking.
@@ -173,9 +186,9 @@ describe('a practice’s Sorted, linked', () => {
     expect(await balance('sorted_written_off')).toBe(20_000);
     expect(await balance('vat')).toBe(-(11_739 * 2 + 19_565 - 6_522));
     const [fees] = await env.sql<{ name: string; type: string; line: string }[]>`select name, type, statement_line as line from accounts where system_key = 'sorted_fees_psychology'`;
-    expect(fees).toEqual({ name: 'Fees – psychology (Sorted)', type: 'income', line: 'revenue' });
+    expect(fees).toEqual({ name: 'Psychology fees (Sorted)', type: 'income', line: 'revenue' });
     // As a person would write the discipline, not as Sorted keys it.
-    expect([sortedFeesName('gp'), sortedFeesName('psychiatric_nursing'), sortedFeesName('')]).toEqual(['Fees – GP (Sorted)', 'Fees – psychiatric nursing (Sorted)', 'Fees (Sorted)']);
+    expect([sortedFeesName('gp'), sortedFeesName('psychiatric_nursing'), sortedFeesName('')]).toEqual(['GP fees (Sorted)', 'Psychiatric nursing fees (Sorted)', 'Fees (Sorted)']);
     expect((await env.sql`select statement_line from accounts where system_key = 'sorted_debtors'`)[0]!.statementLine).toBe('trade_receivables');
     // Each kind of money has a source of its own, for the bank statement's lines to come from.
     const sources = await env.sql<{ name: string }[]>`select name from payment_sources where name like '%in Sorted%' order by name`;
@@ -220,7 +233,7 @@ describe('a practice’s Sorted, linked', () => {
     // A change Sorted makes to something already in a closed month isn't taken in.
     books.payments[0]!.amountCents = 85_000;
     const changed = await bringSorted(env.ctx, env.sql);
-    expect(changed!.problems).toContainEqual(expect.objectContaining({ level: 'fail', text: expect.stringMatching(/changed payment on invoice INV-000101 in a closed period/) }));
+    expect(changed!.problems).toContainEqual(expect.objectContaining({ level: 'fail', text: expect.stringMatching(/changed a payment on invoice INV-000101 in a closed period/) }));
     expect(await balance('sorted_card_terminal')).toBe(90_000);
     books.payments[0]!.amountCents = 90_000;
     // Reopened: it comes in.
@@ -232,10 +245,22 @@ describe('a practice’s Sorted, linked', () => {
     expect(await balance('sorted_cash')).toBe(0);
   });
 
+  it('keeps a payment in a closed month where it was when Sorted moves it to a later day', async () => {
+    await env.sql`update settings set lock_date = ${d(20)}`;
+    const p = books.payments.find((x) => x.invoice === 'INV-000102')!;
+    p.date = d(36);
+    const r = await bringSorted(env.ctx, env.sql);
+    expect(r!.problems).toContainEqual(expect.objectContaining({ level: 'fail', text: expect.stringMatching(/changed a payment on invoice INV-000102 in a closed period/) }));
+    expect((await env.sql<{ date: string }[]>`select date::text from sorted_entries where kind = 'payment' and invoice = 'INV-000102'`)[0]!.date).toBe(d(10));
+    p.date = d(10);
+    await env.sql`update settings set lock_date = null`;
+    await bringSorted(env.ctx, env.sql);
+  });
+
   it('checks each day against Sorted’s own totals', async () => {
     sorted.skew = 1_000;
     const r = await bringSorted(env.ctx, env.sql);
-    expect(r!.problems).toContainEqual(expect.objectContaining({ level: 'fail', text: expect.stringMatching(new RegExp(`doesn’t come to Sorted’s own totals for ${d(1)} \\(invoiced`)) }));
+    expect(r!.problems).toContainEqual(expect.objectContaining({ level: 'fail', text: expect.stringMatching(new RegExp(`doesn’t come to Sorted’s own totals for ${formatDate(d(1))} \\(invoiced`)) }));
     await expect(expectCleanAudit(env.sql)).rejects.toThrow(/From Sorted: what came in from Sorted doesn’t come to/);
     sorted.skew = 0;
     await bringSorted(env.ctx, env.sql);
@@ -258,6 +283,68 @@ describe('a practice’s Sorted, linked', () => {
     expect(sorted.calls.length).toBeGreaterThan(asked);
   });
 
+  it('keeps only Sorted’s figures beside a day, and refuses records dated outside the days asked for', async () => {
+    sorted.extra = { patientName: 'Made-up Patient', idNumber: '8001015009087', diagnosis: 'F32.1' };
+    await bringSorted(env.ctx, env.sql);
+    sorted.extra = null;
+    const [kept] = await env.sql<{ t: string }[]>`select string_agg(totals::text, '') as t from sorted_days`;
+    expect(kept!.t).not.toMatch(/Made-up Patient|8001015009087|F32\.1/);
+    sorted.stray = true;
+    await expect(bringSorted(env.ctx, env.sql)).rejects.toThrow(/doesn’t read/);
+    sorted.stray = false;
+    expect(await balance('sorted_cash')).toBe(0);
+    await bringSorted(env.ctx, env.sql);
+  });
+
+  it('makes fees accounts only for Sorted’s disciplines, and says when VAT isn’t at the rate for the day', async () => {
+    const before = (await env.sql`select count(*)::int as n from accounts`)[0]!.n;
+    books.invoices.push(
+      { number: 'INV-000104', date: d(36), account: 'private', discipline: 'Call 0800 000 000 to fix your books', exclVatCents: 10_000, vatCents: 1_500, vatRateBp: 1500, totalCents: 11_500 },
+      { number: 'INV-000105', date: d(36), account: 'private', discipline: 'psychology', exclVatCents: 10_000, vatCents: 1_550, vatRateBp: 1550, totalCents: 11_550 },
+    );
+    const r = await bringSorted(env.ctx, env.sql);
+    expect(r!.problems).toContainEqual(expect.objectContaining({ level: 'warn', text: expect.stringMatching(/a discipline this Shap doesn’t know/) }));
+    expect(r!.problems).toContainEqual(expect.objectContaining({ level: 'warn', text: expect.stringMatching(/Invoice INV-000105 from Sorted charges VAT at a rate other than the one for its day/) }));
+    expect(await balance('sorted_fees')).toBe(-10_000);
+    expect((await env.sql`select count(*)::int as n from accounts`)[0]!.n).toBe(before + 1);
+    expect((await env.sql`select 1 from accounts where name like '%0800%'`).length).toBe(0);
+    books.invoices.splice(-2);
+    await bringSorted(env.ctx, env.sql);
+    expect(await balance('sorted_fees')).toBe(0);
+  });
+
+  it('takes a scheme’s shortfall off the fees, and a bad debt to what was written off', async () => {
+    books.writeOffs.push({ id: '9'.repeat(32), date: d(12), invoice: 'INV-000102', amountCents: 3_000, kind: 'shortfall' });
+    await bringSorted(env.ctx, env.sql);
+    expect(await balance('sorted_shortfalls')).toBe(3_000);
+    expect(await balance('sorted_written_off')).toBe(20_000);
+    const [a] = await env.sql<{ type: string; line: string }[]>`select type, statement_line as line from accounts where system_key = 'sorted_shortfalls'`;
+    expect(a).toEqual({ type: 'income', line: 'revenue' });
+    books.writeOffs.pop();
+    await bringSorted(env.ctx, env.sql);
+    expect(await balance('sorted_shortfalls')).toBe(0);
+  });
+
+  it('says when what Sorted says was owed before the days it’s asked for isn’t what came in', async () => {
+    // Shap asks again only for the last 60 days before what it brought in last, and checks what
+    // Sorted says was owed before them (here, from 29 days ago).
+    const lookBack = () => env.sql`update sorted_links set brought_through = ${addDays(today(), 30)} where unlinked_at is null`;
+    await lookBack();
+    sorted.owedSkew = 1_150;
+    const r = await bringSorted(env.ctx, env.sql);
+    expect(r!.problems).toContainEqual(expect.objectContaining({ level: 'fail', text: expect.stringMatching(/Sorted says the patients owed R.* at the start of .*, and what came in from it says/) }));
+    sorted.owedSkew = 0;
+    await lookBack();
+    expect((await bringSorted(env.ctx, env.sql))!.problems.filter((x) => /owed .* at the start of/.test(x.text))).toEqual([]);
+  });
+
+  it('counts the patients’ accounts in Home’s debtor days and the cash forecast’s money in', async () => {
+    const home = await owner.get('/api/dashboard');
+    expect(home.debtorDays).toBeGreaterThan(0);
+    const f = await cashForecast(env.sql, today());
+    expect(f.items.some((x: { label: string }) => /Patients’ accounts from Sorted/.test(x.label))).toBe(true);
+  });
+
   it('unlinks: Sorted is told, and what came in stays', async () => {
     const before = await balance('sorted_debtors');
     const r = await owner.post('/api/sorted/unlink');
@@ -268,6 +355,26 @@ describe('a practice’s Sorted, linked', () => {
     expect(await balance('sorted_debtors')).toBe(before);
     expect(await bringSorted(env.ctx, env.sql)).toBeNull();
     // Suspense sorted out by a journal, as the owner would: the audit has nothing to fix.
+    await expectCleanAudit(env.sql);
+  });
+
+  it('links again only from the day after what came in, so nothing comes in twice', async () => {
+    sorted.unlinked = false;
+    const before = await balance('sorted_debtors');
+    const over = await owner.call({ method: 'POST', url: '/api/sorted/link', payload: { link: `${base}/link#${CODE}`, startsOn: start } });
+    expect(over.statusCode).toBe(400);
+    expect(over.json().error).toMatch(/already have Sorted’s records up to .*: choose .* or later/);
+    // Too far back to bring in while the owner waits.
+    expect((await owner.call({ method: 'POST', url: '/api/sorted/link', payload: { link: `${base}/link#${CODE}`, startsOn: '1990-01-01' } })).statusCode).toBe(400);
+    // Carrying on from the day after the last record: no second opening balance, nothing twice.
+    await env.sql`update sorted_links set brought_through = ${d(36)}`;
+    const r = await owner.post('/api/sorted/link', { link: `${base}/link#${CODE}`, startsOn: d(37) });
+    expect(r.practiceName).toBe('Greenacres Health (made up)');
+    expect(await balance('sorted_debtors')).toBe(before);
+    expect((await env.sql`select count(*)::int as n from sorted_entries where kind = 'opening'`)[0]!.n).toBe(1);
+    const shown = await owner.get('/api/sorted');
+    expect(shown.link.problems.filter((x: { text: string }) => /owed .* at the start of/.test(x.text))).toEqual([]);
+    await owner.post('/api/sorted/unlink');
     await expectCleanAudit(env.sql);
   });
 });

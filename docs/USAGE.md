@@ -3,7 +3,7 @@
 For a business that runs a service for its clients and bills them for what they use each month,
 and pays its own supplier for the same: a claims connection, a messaging gateway, an API. The
 service counts what each client used and, once a month is over, sends the month to Shap. Shap
-invoices the client for it, and checks the supplier's invoice against what came in.
+invoices the client for it, and lines the supplier's invoice up with what came in.
 
 Switched off until it's wanted: **Settings → What you use → Usage billing**. It lives in the
 business's own Shap (not the demo company, and not a client's books kept in Shap Accountant), and
@@ -18,7 +18,10 @@ a name for it, and
   or practice number), for the check below;
 - **a fixed line each month**, if the business charges one for running the service (before VAT);
 - whether each month's invoice is **issued and emailed** to the client, or **left as a draft** to
-  look at first.
+  look at first. Issued and emailed, it goes out as soon as the month comes in, on the service's
+  counts and with VAT at the standard rate, without anyone checking it first: the screen says so,
+  and that what it says is the owner's to answer for (terms 3.1 and 3.3). A client abroad, or any
+  other VAT treatment, is for leaving the invoices as drafts.
 
 Shap shows the source's **key** once. It goes in the service's settings; Shap keeps only a
 fingerprint of it, so a lost key is replaced (**Make a new key**: the old one stops at once). A
@@ -37,7 +40,8 @@ Content-Type: application/json
 ```
 
 - `kind` is the service's own short name for a kind of usage (lower case letters, digits, `_`, `.`
-  and `-`); each kind once in a month; counts are whole numbers.
+  and `-`); each kind once in a month; counts are whole numbers, at most 1 000 000 (what an invoice
+  line holds). A kind with a count of 0 is the same as a kind not sent.
 - **201** `{ "received": true }`: kept, and the invoice made (below).
 - **200** `{ "received": true, "already": true }`: the same month with the same counts came in
   already. Sending a month until Shap confirms it is safe.
@@ -62,21 +66,30 @@ Made as soon as the month comes in, dated that day, for the source's client:
 - VAT as on any invoice (`vat.ts`), prices before VAT.
 
 Issued and emailed when the source says so; else a draft. It stays a draft, and the month says
-why, when a kind has no price (the line is left out), when the day it's dated is in a closed
-period, or when the client lacks what a tax invoice needs. Put that right and press **Make the
-invoice**. A month with nothing used and no fixed line has no invoice. Deleting a month's draft
+why, when a kind has no price (the line is left out) or when the client lacks what a tax invoice
+needs (the draft is kept: put it right and issue it). When the day it's dated is in a closed
+period, no invoice is made, and the month says so: reopen it and press **Make the invoice**. A month with nothing used and no fixed line has no invoice. Deleting a month's draft
 leaves the month free to invoice again. The months, as they came in, aren't changed or deleted
 (the database holds them to it).
 
 Each month's invoice is an ordinary invoice: payments, statements, reminders and the books treat it
 the same.
 
+**At a year end** the last month (or more) of usage is invoiced after it, dated the day it came in
+(VAT's time of supply). The revenue and the supplier's cost belong to the year the service was used
+(IFRS for SMEs 23.14): the statements' checks list the months up to the year end invoiced after it,
+or still drafts, and any active source that hasn't sent the year end's month, with the supplier's
+cost for them at the price list's cost, for the accountant to accrue. The revenue policy says usage
+is recognised in the month it was used. Shap shows the revenue gross: whether reselling a
+supplier's service makes the business its principal or its agent is the accountant's judgement
+(docs/IFRS.md).
+
 ## Prices
 
 **Add a price**: the kind (as the service sends it), what the invoice calls it, the day it starts,
 the price to the client before VAT, and, only for the check, what the supplier charges for each and
 what the supplier's invoice calls it. The same kind and day again changes that price. Invoices
-already made don't change.
+already made don't change. At most 500 prices are kept (take away old ones first).
 
 ## Checking the supplier's invoice
 
@@ -87,7 +100,9 @@ source's supplier reference and by kind (the price list's name for it at the sup
 itself), and shows each client and kind: what came in, what the supplier billed, what that comes to
 at the supplier's price in the price list, and the supplier's own amount. The counts decide whether a
 line agrees; the amounts are beside them (the supplier's may include VAT or a discount). It changes
-nothing: capture the supplier's invoice as any cost.
+nothing: capture the supplier's invoice as any cost. A heading that is exactly a column's word is
+taken first (so "Practice number" is the client's, not the count), no column is read twice, two
+sources with the same reference and kind are added together, and a file holds at most 20 000 rows.
 
 ## Who may
 

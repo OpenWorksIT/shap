@@ -30,7 +30,10 @@ import {
   entity,
   featureOn,
   formatZar,
+  monthLastDay,
+  priceOn,
   vatRateOn,
+  type UsagePrice,
   flipOf,
   formatDate,
   activityOf,
@@ -585,6 +588,7 @@ export async function buildStatements(db: Db, fyEnd: string, detailsOverride?: S
     edition: editionFor(fyStart),
     wip: accounts.some((a) => a.systemKey === 'wip' && val(a, 'atEnd') !== 0),
     unbilledTime: unbilledMinutes > 0,
+    usage: (await db<{ n: number }[]>`select count(*)::int as n from usage_months where month between ${fyStart.slice(0, 7)} and ${fyEnd.slice(0, 7)}`)[0]!.n > 0,
   });
   // A first year has no previous year to be consistent with.
   if (!hasPrior) policyDefaults.basis = policyDefaults.basis.replace(' The accounting policies are consistent with those of the previous year.', '');
@@ -703,7 +707,8 @@ export async function buildStatements(db: Db, fyEnd: string, detailsOverride?: S
     { label: 'Subcontractors', keys: [], add: subcontracted },
     { label: `${entity(bt).accounts.director_salary}`, keys: ['director_salary'] },
     { label: 'Rent (operating leases)', keys: ['rent'] },
-    { label: 'Bad debts written off', keys: ['bad_debts'] },
+    // (A practice's patients' accounts written off in Sorted as bad debts too; a scheme's shortfall comes off revenue.)
+    { label: 'Bad debts written off', keys: ['bad_debts', 'sorted_written_off'] },
   ]
     .map((s: { label: string; keys: string[]; less?: { mvCur: number; mvPrior: number }; add?: { mvCur: number; mvPrior: number } }) => ({
       label: s.label,
@@ -915,33 +920,76 @@ export async function buildStatements(db: Db, fyEnd: string, detailsOverride?: S
       select d.total_cents - coalesce((select sum(r.amount_cents) from receipts r where r.invoice_id = d.id and r.date <= ${fyEnd}::date), 0) as owing
       from documents d where d.kind = 'invoice' and d.status = 'issued' and d.issue_date <= ${fyEnd}::date
         and (d.written_off_on is null or d.written_off_on > ${fyEnd}::date) and coalesce(d.due_date, d.issue_date) < (${fyEnd}::date - 365)) x where owing > 0`;
-  look('Receivables will be recovered (IFRS for SMEs 11.21)', old!.n === 0, old!.n ? `${old!.n} invoice${old!.n === 1 ? '' : 's'} more than a year overdue at the year end (${formatZar(Number(old!.owing))}): if they won’t be paid, mark them delinquent (written off as bad debts).` : 'nothing more than a year overdue');
+  // A practice's patients' accounts from Sorted: each invoice's balance from what came in for it.
+  const [oldSorted] = await db<{ n: number; owing: string }[]>`
+    select count(*)::int as n, coalesce(sum(owing), 0)::bigint as owing from (
+      select i.total_cents - coalesce((select sum(x.total_cents) from sorted_entries x
+        where x.invoice = i.key and x.kind in ('credit_note', 'payment', 'write_off') and x.date <= ${fyEnd}::date and not x.held), 0) as owing
+      from sorted_entries i where i.kind = 'invoice' and not i.held and i.date < (${fyEnd}::date - 365)) x where owing > 0`;
+  const overdue = old!.n + oldSorted!.n;
+  const overdueCents = Number(old!.owing) + Number(oldSorted!.owing);
+  look(
+    'Receivables will be recovered (IFRS for SMEs 11.21)',
+    overdue === 0,
+    overdue
+      ? `${overdue} invoice${overdue === 1 ? '' : 's'} more than a year overdue at the year end (${formatZar(overdueCents)})${oldSorted!.n ? `, ${oldSorted!.n} of them patients’ accounts from Sorted (written off in Sorted)` : ''}: if they won’t be paid, mark them delinquent (written off as bad debts).`
+      : 'nothing more than a year overdue',
+  );
   // Annual leave pay owed at the year end (28.6): from Shap's leave records (Payroll → Leave), booked
   // by the owner once the year has ended. Bonuses earned and not yet paid (28.8), and leave on day
   // labour, are the accountant's to provide for.
   const salaried = moved(['salaries', 'director_salary']);
-  if (salaried) {
+  const leaveAcc = accounts.find((a) => a.systemKey === 'leave_payable');
+  // What Leave pay owed holds at the year end, whoever put it there (the owner's booking, or a journal).
+  const leaveHeld = leaveAcc ? -val(leaveAcc, 'atEnd') : 0;
+  if (salaried || leaveHeld !== 0) {
     const owed = await leaveOwedAt(db, fyEnd);
     const [booked] = await db<{ owedCents: string }[]>`select owed_cents from leave_pay_years where fy_end = ${fyEnd}`;
-    const bookedCents = booked ? Number(booked.owedCents) : null;
+    const caveats =
+      ' Leave earned before Shap’s leave records started for someone is in them only once it’s given (Payroll → Leave asks), and a provision your accountant already keeps on another account would count it twice: take that one out.';
     look(
       'Annual leave pay owed to employees at the year end is in the books (IFRS for SMEs 28.6)',
-      bookedCents === owed.cents || (bookedCents == null && owed.cents === 0),
-      bookedCents === owed.cents
-        ? `${formatZar(owed.cents)} of annual leave pay owed, from Shap’s leave records (Payroll → Leave).`
-        : bookedCents == null && owed.cents === 0
-          ? 'Shap’s leave records show no annual leave owed at the year end.'
-          : bookedCents == null
-            ? `Shap’s leave records show ${formatZar(owed.cents)} of annual leave pay owed at the year end, not yet in the books: the owner books it (Payroll → Leave). Check the leave records are complete first.`
-            : `${formatZar(bookedCents)} was booked, but the leave records now show ${formatZar(owed.cents)}: book it again (Payroll → Leave).`,
+      leaveHeld === owed.cents,
+      leaveHeld === owed.cents
+        ? owed.cents
+          ? `${formatZar(owed.cents)} of annual leave pay owed, from Shap’s leave records (Payroll → Leave), is in Leave pay owed.${caveats}`
+          : 'Shap’s leave records show no annual leave owed at the year end, and Leave pay owed holds nothing.'
+        : !booked
+          ? `Shap’s leave records show ${formatZar(owed.cents)} of annual leave pay owed at the year end, and Leave pay owed holds ${formatZar(leaveHeld)}: the owner books the year end (Payroll → Leave), which puts it right. Check the leave records are complete first.${caveats}`
+          : `Leave pay owed holds ${formatZar(leaveHeld)} at the year end, but the leave records now show ${formatZar(owed.cents)}: book it again (Payroll → Leave).${caveats}`,
     );
   }
   if (salaried || dayMonths > 0)
     look(
-      'Leave pay and bonuses owed to employees at the year end are provided for (IFRS for SMEs 28.6)',
+      salaried
+        ? `Bonuses owed to employees${dayMonths > 0 ? ', and leave owed on day labour,' : ''} at the year end are provided for (IFRS for SMEs 28.8${dayMonths > 0 ? ', 28.6' : ''})`
+        : 'Leave pay and bonuses owed on day labour at the year end are provided for (IFRS for SMEs 28.6, 28.8)',
       false,
-      `${salaried ? 'A bonus earned by the year end and paid after it isn’t in Shap’s leave records' : 'Shap’s leave records are for employees on payroll'}${dayMonths > 0 ? ', and Workers doesn’t for day labour (from 24 hours a month, the BCEA’s leave applies: s19(1))' : ''}: if any is owing at the year end, your accountant provides for it with a journal.`,
+      `${salaried ? 'A bonus earned by the year end and paid after it isn’t in Shap’s records' : 'Shap’s leave records are for employees on payroll, and Workers keeps no bonuses'}${dayMonths > 0 ? `${salaried ? ',' : ''} and Workers keeps no leave for day labour (from 24 hours a month, the BCEA’s leave applies: s19(1))` : ''}: if any is owing at the year end, your accountant provides for it with a journal.`,
     );
+  // Usage billed monthly (docs/USAGE.md): a month is invoiced once it's over, so the last month (or
+  // more) before the year end is invoiced after it. That revenue, and the supplier's cost for the
+  // same months, belong to the year it was used in (23.14, 2.36): an item for the accountant.
+  const usageMonths = await db<{ month: string; lines: string; issued: string | null; exclVat: string | null }[]>`
+    select m.month, m.lines::text as lines, d.issue_date::text as issued, (d.total_cents - d.vat_cents)::text as excl_vat
+    from usage_months m left join documents d on d.id = m.document_id and d.status <> 'draft'
+    where m.month <= ${fyEnd.slice(0, 7)} and m.month >= ${fyStart.slice(0, 7)} and (d.id is null or d.issue_date > ${fyEnd}::date)`;
+  const [{ sources }] = await db<[{ sources: number }]>`
+    select count(*)::int as sources from usage_sources s where s.active and not exists (select 1 from usage_months m where m.source_id = s.id and m.month = ${fyEnd.slice(0, 7)})`;
+  if (usageMonths.length || (sources > 0 && featureOn(settings.features, 'usageBilling'))) {
+    const prices = await db<UsagePrice[]>`select kind, label, charge_cents, cost_cents, supplier_name, from_date::text from usage_prices`;
+    const invoicedAfter = usageMonths.filter((m) => m.issued);
+    const revenue = invoicedAfter.reduce((t, m) => t + Number(m.exclVat ?? 0), 0);
+    const cost = usageMonths.reduce(
+      (t, m) => t + (JSON.parse(m.lines) as { kind: string; count: number }[]).reduce((s, l) => s + l.count * Number(priceOn(prices, l.kind, monthLastDay(m.month))?.costCents ?? 0), 0),
+      0,
+    );
+    look(
+      'Usage to the year end is in the year it was used (IFRS for SMEs 23.14)',
+      false,
+      `${usageMonths.length ? `${usageMonths.length} month${usageMonths.length === 1 ? '' : 's'} of usage up to the year end ${usageMonths.length === 1 ? 'was' : 'were'} invoiced after it or ${usageMonths.length === 1 ? 'is' : 'are'} still drafts${revenue ? ` (${formatZar(revenue)} invoiced, before VAT)` : ''}, with ${formatZar(cost)} of the supplier’s cost for the same months at the price list’s cost.` : ''}${sources > 0 ? ` ${sources} active usage source${sources === 1 ? ' hasn’t' : 's haven’t'} sent the year end’s month yet.` : ''} The revenue and the cost belong to the year the service was used: your accountant accrues them with a journal at the year end.`.trim(),
+    );
+  }
   // Day labour, usually employment in the law, paid outside Payroll (28.4(a)): what's owed on it isn't in the books.
   if (dayEmployees)
     look(

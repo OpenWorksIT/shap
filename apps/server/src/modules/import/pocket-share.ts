@@ -178,6 +178,13 @@ export async function applyPocketShare(tx: Db, share: PocketShare & { fileHash: 
         // (JSON columns take the value as it is: the database driver writes it as JSON.)
         else out[k] = v;
       }
+      // A Pocket that keeps no leave records sends none: its employees' leave starts on the share's
+      // day with nothing said owed, rather than counting every day since they started as owed. And
+      // their opening balances are the phone's to give, not the practice's to be asked for.
+      if (t.table === 'employees') {
+        if (!('leave_from' in row)) out.leave_from = row.start_date && String(row.start_date) > share.stamp.through ? row.start_date : share.stamp.through;
+        if (!('leave_opening_given' in row)) out.leave_opening_given = true;
+      }
       return out;
     };
     for (let i = 0; i < rows.length; i += 500) {

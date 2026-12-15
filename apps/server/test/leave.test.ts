@@ -170,12 +170,12 @@ describe('leave in Shap', () => {
     const owed = await me.get<{ owed: { cents: number; people: { name: string; days: number }[] }; booked: unknown; ended: boolean }>('/api/leave/pay-owed?fyEnd=2026-02-28');
     expect(owed.ended).toBe(true);
     expect(owed.booked).toBeNull();
-    // A full year each by then, no leave taken: 15 days each at their day’s pay.
-    const want = Math.round(15 * dailyRateCents(2_000_000, 5)) + Math.round(15 * dailyRateCents(1_300_000, 5));
+    // A full year each by then, no leave taken: 15 days each at their day’s pay, to the cent (as the table shows it).
+    const want = 15 * Math.round(dailyRateCents(2_000_000, 5)) + 15 * Math.round(dailyRateCents(1_300_000, 5));
     expect(owed.owed.cents).toBe(want);
     // The last year end that has passed, with leave owed and nothing booked: the audit says so.
     const last = (await me.get<{ fy: { end: string }; owed: { cents: number } }>('/api/leave/pay-owed')).fy.end;
-    const missing = (await auditBooks(env.sql)).some((i) => i.level === 'warn' && /isn’t in the books for that year end/.test(i.text));
+    const missing = (await auditBooks(env.sql)).some((i) => i.level === 'warn' && /the owner books that year end/.test(i.text));
     expect(missing).toBe(last === '2026-02-28');
     await me.post('/api/leave/pay-owed', { fyEnd: '2026-02-28' });
     expect(await balance(env.sql, 'leave_payable')).toBe(-want);
@@ -184,7 +184,7 @@ describe('leave in Shap', () => {
     await me.post('/api/leave', { employeeId: stays, kind: 'annual', fromDate: '2026-02-09', toDate: '2026-02-10', days: 2 });
     expect((await auditBooks(env.sql)).some((i) => i.level === 'warn' && /since the leave pay owed was booked/.test(i.text))).toBe(true);
     await me.post('/api/leave/pay-owed', { fyEnd: '2026-02-28' });
-    const now = want - Math.round(15 * dailyRateCents(2_000_000, 5)) + Math.round(13 * dailyRateCents(2_000_000, 5));
+    const now = want - 15 * Math.round(dailyRateCents(2_000_000, 5)) + 13 * Math.round(dailyRateCents(2_000_000, 5));
     expect(await balance(env.sql, 'leave_payable')).toBe(-now);
     expect((await auditBooks(env.sql)).some((i) => /since the leave pay owed was booked/.test(i.text))).toBe(false);
     // A journal made by the app: changed only from Leave.

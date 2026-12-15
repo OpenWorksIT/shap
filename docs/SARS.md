@@ -45,6 +45,7 @@ promulgated, check the figures against them (the standard update). The 2025/26 t
 | Individuals: tables, rebates and thresholds | `tax.ts` `INDIVIDUAL_TABLES` | 2023 to 2027 (earlier years use 2023's) | [SARS: rates for individuals](https://www.sars.gov.za/tax-rates/income-tax/rates-of-tax-for-individuals/) |
 | Retirement contributions: 27.5%, capped at R350 000 (R430 000 from 2027) | `tax.ts` `retirementDeduction` | 2023 to 2027 | SARS Budget 2026 FAQ (above) |
 | Assessed loss: carried forward year by year, a company's set-off limited to the greater of R1 million and 80% of taxable income (years ending on or after 31 March 2023) | `tax.ts` `assessedLossSetOff`, `assessedLossCarried` | all | [SARS BGR 73](https://www.sars.gov.za/legal-intr-r-bgr-73-meaning-of-taxable-income-for-purposes-of-setting-off-the-balance-of-an-assessed-loss-by-a-company) |
+| Leave pay owed (1.34, docs/LEAVE.md): variable remuneration, incurred only when paid (s7B), so the tax pack, the statements' estimate and the assessed loss add back the year's increase in it (a decrease comes off) | `lib/leave.ts` `leavePayAddBack` | all | [Tax Faculty: section 7B](https://www.taxfaculty.ac.za/news/read/variable-remuneration-section-7b) |
 | Provisional tax (IRP6): first period half the year's tax, second the rest, less what's been paid (the payments recorded for the year). The screen works out the amount; SARS's due dates are in the guide and on a practice's list (below), not on this screen | `tax.ts` `provisionalPayable`, the IRP6 screen | all | [SARS guide to provisional tax](https://www.sars.gov.za/guide-to-provisional-tax/) |
 | Turnover tax: tables and the micro business limit (R1 million, R2.3 million from the year ending February 2027); TT02 payments end August and end February; TT03 1 July to 31 January | `tax.ts` `TURNOVER_TABLES`, `turnoverTaxLimit` | 2022 to 2027 | [SARS: turnover tax rates](https://www.sars.gov.za/tax-rates/turnover-tax/), [turnover tax](https://www.sars.gov.za/types-of-tax/turnover-tax/) |
 | A company on turnover tax needs a February year end | `settings.ts` | until the Budget 2026 proposal is law | [TT01 FAQ](https://www.sars.gov.za/legal-pub-faqs-tt01-faqs-on-turnover-tax); watch: the [Budget 2026 FAQ](https://www.sars.gov.za/about/sars-tax-and-customs-system/budget/budget-2026-frequently-asked-questions/) proposes dropping it |
@@ -113,7 +114,13 @@ due. Each is an estimate, said so on screen with who OpenWorks IT are:
   as set off in full when that debt and what came in together are no more than the refund (SARS
   clears the whole overdue debt before paying any of it, and only a debt already overdue: [TAA
   s191(1)](https://www.acts.co.za/tax/191__refunds_subject_to_set_off_and_deferral)); otherwise
-  none is. SARS's other tax accounts (PAYE, UIF, SDL, income
+  none is. When nothing has come in and the last period's refund is no more than VAT already
+  overdue for older periods, the whole refund is taken as kept against that debt 21 business days
+  after the last period's VAT201 was due: SARS owes interest on a refund it hasn't paid within 21
+  business days of receiving the return ([VAT Act
+  s45(1)](https://www.acts.co.za/value-added-tax-act-1991/45__interest_on_delayed_refunds)). Shap
+  doesn't record when a return went in, so the due date stands in for it: one filed late is counted
+  from earlier than SARS would. SARS's other tax accounts (PAYE, UIF, SDL, income
   tax and dividends tax owed) count as money for this test, so VAT paid in one journal with PAYE is
   a payment, and a refund SARS set off against PAYE a refund. Import VAT journalled against the bank
   (or cash, a card or the owner's own money) looks the same as a payment to SARS, so it's taken as one (and isn't on the VAT201's typed-in note
@@ -154,7 +161,10 @@ due. Each is an estimate, said so on screen with who OpenWorks IT are:
   what it showed owing for the months to its last, less EMP201 payments for those months after its
   day, on that month's `emp201Due` (this week once past), in place of those months' EMP201s and of
   what the books owe beyond the pay runs; later months as above. Income tax: what it showed owing,
-  less provisional tax (IRP6) paid after its day, this week.
+  less provisional tax (IRP6) paid after its day for the years on it (a later year's IRP6 is on SARS's
+  provisional tax statement until that year is assessed:
+  [SARS: PROVSOA](https://www.sars.gov.za/faq/faq-how-can-a-taxpayer-request-for-a-provisional-tax-statement-of-account/)),
+  this week.
 - Not in it: provisional tax and turnover tax (said on screen), but income tax owing on SARS's
   statement.
 
@@ -180,7 +190,8 @@ hasn't announced yet.
 | A filed VAT201 is corrected by a revised return; input tax isn't increased by revising a past period (it's claimed in a later one, within five years): Locks says so when a reopen opens an ended VAT period | `periods.ts` `vatPeriodsReopened`, `Locks.tsx` | all | [SARS: request for correction](https://www.sars.gov.za/individuals/what-if-i-do-not-agree/request-for-corrections/), [VAT201 guide](https://www.sars.gov.za/gen-elec-04-g01-guide-for-completing-the-value-added-tax-vat201-declaration-external-guide) |
 | A tourist taking goods home is charged 15% (not zero-rated as an export); they claim it back from the VAT Refund Administrator | the docs (SALES_AND_STOCK.md) | all | [SARS: VAT refunds for tourists](https://www.sars.gov.za/types-of-tax/value-added-tax/vat-refunds-for-tourists-and-foreign-enterprises/) |
 | Bad debts (s22(1)): output VAT back at the invoice's rate | the ledger, `books.ts` | all | [VAT Act s22](https://www.acts.co.za/value-added-tax-act-1991/22__irrecoverable_debts) |
-| A linked Sorted's tax invoices and credit notes are standard-rated supplies on the VAT201 (fields 1 and 4); its write-offs claim no s22 relief by themselves (Shap can't tell the VAT paid over in them: the business's and its accountant's, by journal) | `taxforms.ts` `vat201`, `sorted.ts`, docs/SORTED.md | from 1.34 | VAT Act s20, s21, s22 (above) |
+| A linked Sorted's tax invoices and credit notes are standard-rated supplies on the VAT201 (fields 1 and 4); its write-offs claim no s22 relief by themselves (Shap can't tell the VAT paid over in them: the business's and its accountant's, by journal). An invoice from Sorted at a rate other than the one for its day is pointed out on From Sorted; one with no VAT, for a business registered for it, is in no field, and From Sorted, the VAT201 screen and the books audit say so, for the accountant (medical services are standard-rated, and a vendor's price includes VAT: [s64](https://www.acts.co.za/value-added-tax-act-1991/64__prices_deemed_to_include_tax.php)) | `taxforms.ts` `vat201`, `sorted.ts`, docs/SORTED.md | from 1.34 | VAT Act s20, s21, s22 (above) |
+| Usage billing's invoices: standard-rated at the rate on the day they're issued, issued only once they carry what a tax invoice must (else a draft); a client abroad, or another treatment, is the owner's to set by leaving them as drafts (docs/USAGE.md) | `usage.ts` | from 1.34 | VAT Act s20 (above) |
 | An amount paid in a client's name as its agent and recovered at cost is no supply by the one who paid it (a supply to an agent is made to its principal, s54(2)): the "Exempt or not a supply" option's hint says it's generally neither the business's supply nor its revenue, and as Shap counts every invoice line as revenue, to leave it off Shap's invoices, and an accounting practice is offered no invoice item for it (an invoice line is revenue: docs/ACCOUNTANT.md) | `vat.ts`, `industry.ts` (accounting) | all | [VAT Act s54](https://www.acts.co.za/value-added-tax-act-1991/54__agents_and_auctioneers) |
 
 ## Payroll
@@ -192,7 +203,8 @@ hasn't announced yet.
 | UIF 1% + 1%, ceiling R17 712 a month | `payroll.ts` `UIF_CEILING_CENTS` | all | [SARS: UIF](https://www.sars.gov.za/types-of-tax/unemployment-insurance-fund/) |
 | SDL 1% above R500 000 a year | `payroll.ts` `SDL_RATE`, `SDL_THRESHOLD_CENTS` | all | [SARS: SDL](https://www.sars.gov.za/types-of-tax/skills-development-levy/) |
 | EMP201 by the 7th (earlier on a weekend or holiday); EMP501 interim September/October, annual April/May | `payroll.ts` `emp201Due`, EMP501 | all | [EMP501 interim 2026](https://www.sars.gov.za/latest-news/employer-interim-declarations-emp501-21-september-to-october-2026/), [SMME Connect 14](https://www.sars.gov.za/businesses-and-employers/small-businesses-taxpayers/smme-connect-issue-14-april-2026/) |
-| IRP5 codes (3601, 3605–3607, 3699, 4102, 4141, 4142…) | `payroll.ts` (server) | all | [SARS employers' guide 2027](https://www.sars.gov.za/guide-for-employers-in-respect-of-employees-tax-2027/) |
+| IRP5 codes (3601, 3605–3607, 3699, 4102, 4141, 4142…) | `payroll.ts` (server) | all | [SARS employers' guide 2027](https://www.sars.gov.za/guide-for-employers-in-respect-of-employees-tax-2027/), [G06: codes for certificates, 2027](https://www.sars.gov.za/wp-content/uploads/Ops/Guides/PAYE-AE-06-G06-Guide-for-Codes-Applicable-to-Employees-Tax-Certificates-2027-External-Guide.pdf), [G08: completing certificates, 2027](https://www.sars.gov.za/wp-content/uploads/Ops/Guides/PAYE-AE-06-G08-Guide-for-Completion-and-Submission-of-Employees-Tax-Certificates-2027-External-Guide.pdf) |
+| Leave paid out on leaving (1.34): an annual payment, taxed as one (on top of the year's earlier ones) and under 3605; UIF and SDL on it. Unpaid leave comes off the salary (3601 is the salary less it) | `payroll.ts` (server) `leaveOnLine`, shared `payLine` | all | [SARS: annual payments](https://www.sars.gov.za/faq/faq-what-does-sars-mean-by-annual-payments/) |
 
 ### Day labour (Workers: reminders only, docs/CASUAL_LABOUR.md)
 
@@ -223,7 +235,9 @@ e@syFile, checks it there and submits the EMP501. Shap files nothing.
 | `code,value`; alpha and free text in double quotes, numbers and dates not; no comma or pipe inside a value; a zero left out (4141 and 4142 shown when registered, even 0.00); no negatives | `easyText`, `easyfileText` |
 | Income in whole rands (rounded down); 4102, 4141, 4142, 4149 with cents | `easyfileText` |
 | Certificate number: PAYE reference, transaction year, 08 (interim) or 02 (final), 14 digits; given once and kept (`tax_certificates`), never another's | `certificateNumber`; `GET /api/payroll/emp501/easyfile` |
-| IRP5 when PAYE was taken off; otherwise IT3(a) with reason 02 (under the tax threshold) | `easyfileText` (4150) |
+| IRP5 when PAYE was taken off; otherwise IT3(a) with reason 02 (under the tax threshold), or 08 (no tax because of the medical scheme fees tax credit: then the income tax number, 3100, is needed) | `easyfileText` (4150), `certificateProblems` |
+| The medical scheme fees tax credit goes on a certificate with the contributions (4005, 4116, 4497), and Shap doesn't keep the contributions: the certificate of anyone with medical aid members is left out of the file, and the EMP501 screen says to capture it in e@syFile (1.34's SARS review) | `easyfileFor` `MEDICAL_LEFT_OUT` |
+| Initials (3050) A to Z only: an accented letter's mark is dropped (É is E); a postal code abroad letters and digits only | `initialsOf`, `easyfileText` |
 | A director's pay under 3601, like a salary (SARS from 2019) | `emp501` |
 | The SDL reference (L and the PAYE reference's last nine) when registered for SDL; the UIF reference (U and the last nine) when UIF was paid | `sdlRefFor`, `uifForEmp501` |
 | What's missing (the contact person, the SIC7 code, the street address; each employee's names, date of birth, home address, how they're paid), in words, before a file is made | `employerProblems`, `certificateProblems` |
@@ -248,7 +262,7 @@ Each is set beside the books' figure for the same day and periods (`lib/sars-sta
 - PAYE: the PAYE, UIF and SDL accounts on the day, less what final pay runs paid after the last
   month put on them.
 - Income tax: the income tax account on the day (Shap's year-end tax journals, less the provisional
-  tax paid).
+  tax paid), with the provisional tax paid for a year after the statement's last one added back.
 
 A difference is for the owner or their accountant to look into, and the screen says where to look
 (a return filed with other figures, interest or a penalty, a payment SARS hasn't allocated); Shap

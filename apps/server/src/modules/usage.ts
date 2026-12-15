@@ -16,6 +16,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   compareUsage,
   featureOn,
+  formatDate,
+  MAX_USAGE_PRICES,
   monthLastDay,
   priceOn,
   readSupplierUsage,
@@ -48,7 +50,8 @@ const NOT_HERE = 'Usage billing is in your own Shap, not in the demo company or 
 const NO_KEY = 'This key doesn’t work: it was replaced, or its source was taken away. Ask the business for a new one.';
 
 type Line = { kind: string; count: number };
-const linesKey = (lines: Line[]) => lines.map((l) => `${l.kind}:${l.count}`).sort().join('|');
+/** A month's counts, for knowing it again: a kind with none is the same as a kind not sent. */
+const linesKey = (lines: Line[]) => lines.filter((l) => l.count > 0).map((l) => `${l.kind}:${l.count}`).sort().join('|');
 
 /**
  * Makes a month's invoice, if it hasn't one: the fixed line and each kind used, at the price on the
@@ -90,13 +93,19 @@ export async function invoiceUsageMonth(db: Sql, mailer: Mailer, emailOn: boolea
       const issueDate = today();
       await assertOpen(tx, issueDate);
       const created = await createDocument(tx, user, 'invoice', { clientId: m.clientId, issueDate, title: `${m.name}: ${words}`, pricesIncludeVat: false, lines }, { status: 'draft' });
-      const problem = unpriced.length ? `No price for ${unpriced.join(', ')} on ${day}: the invoice was left as a draft without ${unpriced.length === 1 ? 'it' : 'them'}.` : null;
-      const send = m.send && !unpriced.length;
-      // Sent straight out only once it carries what a tax invoice must (else it stays a draft,
-      // and the month says why).
+      let problem = unpriced.length ? `No price for ${unpriced.join(', ')} on ${formatDate(day)}: the invoice was left as a draft without ${unpriced.length === 1 ? 'it' : 'them'}.` : null;
+      let send = m.send && !unpriced.length;
+      // Sent straight out only once it carries what a tax invoice must: else it stays a draft, and
+      // the month says why (the draft is kept, so putting it right is finishing the draft).
       if (send) {
-        await assertTaxDocument(tx, created.id);
-        await tx`update documents set status = 'issued', updated_at = now() where id = ${created.id}`;
+        try {
+          await assertTaxDocument(tx, created.id);
+          await tx`update documents set status = 'issued', updated_at = now() where id = ${created.id}`;
+        } catch (err) {
+          if (!(err instanceof HttpError)) throw err;
+          send = false;
+          problem = `${err.message} The invoice was left as a draft.`;
+        }
       }
       await tx`update usage_months set document_id = ${created.id}, problem = ${problem} where id = ${monthId}`;
       await audit(tx, {
@@ -117,7 +126,7 @@ export async function invoiceUsageMonth(db: Sql, mailer: Mailer, emailOn: boolea
   if (made.send) {
     try {
       if (!made.emailTo) throw new Error('The client has no email address, so the invoice was issued but not sent');
-      if (!emailOn) throw new Error('Email isn’t set up on this server (SMTP_URL), so the invoice was issued but not sent');
+      if (!emailOn) throw new Error('Email isn’t set up on this Shap (whoever runs the server sets it up), so the invoice was issued but not sent');
       await emailDocument(db, mailer, made.id, made.emailTo, '');
     } catch (err) {
       const why = (err as Error).message || UNEXPECTED;
@@ -252,10 +261,12 @@ export function registerUsageRoutes(app: FastifyInstance, ctx: Ctx): void {
   });
 
   /** A price from a day on; the same kind and day again changes it. */
-  app.post('/api/usage/prices', editors, async (req) => {
+  app.post('/api/usage/prices', { ...editors, config: limit(60) }, async (req) => {
     await on();
     const user = userOrThrow(req);
     const p = parse(usagePriceInput, req.body);
+    const [{ n }] = await real<[{ n: number }]>`select count(*)::int as n from usage_prices where not (kind = ${p.kind} and from_date = ${p.fromDate})`;
+    if (n >= MAX_USAGE_PRICES) throw badRequest(`There are ${MAX_USAGE_PRICES} prices already: take away old ones you no longer need first.`);
     const [row] = await real<{ id: string }[]>`
       insert into usage_prices (kind, label, charge_cents, cost_cents, supplier_name, from_date, created_by)
       values (${p.kind}, ${p.label}, ${p.chargeCents}, ${p.costCents}, ${p.supplierName}, ${p.fromDate}, ${user.id})

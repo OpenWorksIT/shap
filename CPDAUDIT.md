@@ -1566,6 +1566,93 @@ sars-round9, sars-round9-pay, acc-round9, words-round9, security-round9, round10
 `review-shap-1.33-round7.test.ts`, and the `review-shap-1.33-round8-*`, `-round9-*` and
 `-round10` files, each failing without its fix.
 
+### The five reviews of 1.34 (leave, From Sorted, the e@syFile file, SARS statements, usage billing; before release)
+
+Leave of every kind, with balances, unpaid days, leave paid out and the leave pay owed at a year
+end (057); a linked Sorted's patients' accounts coming in by themselves (058); the EMP501's
+certificates as e@syFile's import file, SARS's statements of account beside the books, and returns
+marked as filed in Shap Accountant (059 to 061); usage billing (062); and 1.33's audit notes. Five
+separate agents reviewed `be4a301` (and `76c262f`, the password check CodeQL asked for), each on its
+own database, with made-up books through the API. None said it was ready.
+
+- Security and privacy, with the penetration test (0 to fix, 56 OK): the Pocket share carried
+  employees' tax details (bank account, home address, cellphone, email, date of birth) and the
+  employer's SARS contact, against what the share says stays on the phone: left out, with a list of
+  every shared table's columns that fails on one nobody has decided about
+  (`fixtures/pocket-share-columns.json`); a linked Sorted's answer kept whatever came beside a day's
+  totals (a probe's patient name and diagnosis were stored), and nothing dated outside the days
+  asked for was refused: only the figures are kept, and such an answer is refused; the supplier
+  check held the server up (87 000 rows against 2 000 prices, 25 seconds): Maps, at most 500
+  prices, 20 000 rows and counts of 1 000 000; a Sorted could add income accounts named as it liked:
+  Sorted's 12 disciplines only, anything else on "Fees (Sorted)" with a warning; no earliest first
+  day (1990 made 438 requests): two years back; the SARS statements list checked every one against
+  the books (1 096 in 3.8 seconds): the newest 60, the rest counted; a postal code abroad broke out
+  of its quotes in the e@syFile file: cleaned; `GET /api/employees` gave tax and bank details to
+  `payroll.view`: only with `payroll.run`, as the e@syFile file.
+- IFRS for SMEs: usage to the year end is invoiced after it (a month is invoiced once it's over), so
+  the last month's revenue and cost fell into the next year with nothing said (23.14, 2.36): an
+  item lists those months with the supplier's cost, for the accountant to accrue, and the revenue
+  policy says it; the 28.6 check passed while last year's leave pay owed was still on 2630 after
+  everyone was paid out: the 2630 balance is compared with the records, in the check and the books
+  audit; a shortfall a medical scheme paid and the practice accepted was a bad debt: Sorted sends
+  each write-off's kind (Sorted's `7f5b383`) and a shortfall comes off revenue (its own account,
+  4190), and Sorted's bad debts are in "Bad debts written off" (11.48(c)); the 11.21 check didn't
+  see Sorted's patients' accounts: each invoice's balance from what came in for it; the directors'
+  share of the leave journal came from the last booked row when the accountant had journalled 2630
+  already: from the books, shared by the records; the first booking's limits (records started on
+  the upgrade day, a provision journalled on another account, earlier years in this year's salaries)
+  said on Leave, the check and `docs/LEAVE.md`; the registers.
+- SARS: the certificate left out the medical scheme fees tax credit (4005, 4116 and 4497, needed
+  whenever PAYE gave it) and Shap doesn't record the contribution SARS asks for: those certificates
+  are left out of the file, said on screen and in the audit log, to type in on e@syFile; an IT3(a)
+  where only the credit made PAYE nothing gave reason 02: 08, which needs the tax number; accented
+  initials (3050 is A to Z): the accent dropped; a VAT vendor's Sorted invoices without VAT were on
+  no VAT201 field and only From Sorted said so: the VAT201 and the books audit say it too, for the
+  accountant; no check of Sorted's VAT rate (15.5% came in quietly): against the rate on the
+  invoice's day; provisional tax paid for a later year came off an assessed year's statement: only
+  up to the statement's last period, in the forecast and the check; the register (leave paid out,
+  s7B, reason 08, G06 and G08, Sorted's zero-VAT invoices).
+- Accounting: linking the same practice again counted everything twice: a first day on or before
+  what came in already is refused, and an earlier link's entries mean no second opening; leave paid
+  out at a day's pay of a part month's salary: the month's full salary is kept on the pay line
+  (`monthly_salary_cents`, 063); Sorted's opening balance dated the day before the first day, in a
+  closed month in the usual case, and held out: dated the first day; someone no longer employed with
+  no leaving day kept earning leave: to the last day paid; 057 did nothing where 2630 was already
+  used: `ensure_account` (063); a change Sorted made more than 60 days back went unnoticed: each
+  answer's owed-before is checked against the books; the supplier check read a practice number as
+  the count: exact headings first, a column used once; counts over a document line's 1 000 000:
+  refused; days to the half day beside amounts worked from hundredths: to the hundredth
+  (`formatDaysExact`); Home's debtor days and the forecast's money in left out patients' accounts.
+  Nits, fixed: a re-dated record moved out of a closed month; the year-end table didn't multiply out
+  (to the cent now); a tax invoice that couldn't be issued took its draft with it; two sources with
+  the same reference overwrote; a month sent again with a kind at nought was refused; a Pocket
+  share's employees accrued leave from their start date (from the share's date, with what they were
+  owed given).
+- Words: no terms change. Leave balances for people already on payroll started at nothing and
+  nothing asked for the right ones: a warning and a banner (`openingNeeded`); usage invoices sent by
+  themselves with no caution: one under the switch (terms 3.1, 3.3, VAT at the standard rate); From
+  Sorted had no note that the figures are the practice's to check: added, with the VAT201's and the
+  s22 wording; Leave's flags had no "not advice": "An aid, not advice", in the drawer too;
+  "e@syFile checks it": its layout, not the figures; money, dates, "labour practitioner",
+  "never a patient's name, ID or membership number, contact details or diagnosis", "check it was
+  agreed", s25(3), the setup caution for leave, and the usage and From Sorted screens' words.
+- Noted, not changed: Sorted's EFT and medical aid accounts start on the cash line (the money is in
+  the bank by the time Sorted records it; `docs/IFRS.md` leaves whether it's cash to the owner and
+  accountant, 7.2); leave pay owed without UIF and SDL, its deferred tax, gross or net for a
+  supplier's service resold (said in `docs/USAGE.md`), patients in credit netted, and s22 relief on
+  Sorted's write-offs are the accountant's; usage months up to two years back; the e@syFile file's
+  line ending after 9999 (to check on an e@syFile TEST import); the interim EMP501 closing day
+  stays 30 October (SARS gives 31 October 2026, a Saturday: the earlier day is the safe side); the
+  forecast counts s45(1)'s 21 business days from the VAT201's due date (Shap doesn't know when the
+  return went in: said in the code and `docs/SARS.md`).
+- For Shap Pocket (the same shared code): the share's left-out columns, the e@syFile initials,
+  reason 08, the postal code and the medical credit's certificates left out, the supplier check's
+  copy, the leave checks against 2630, and `monthly_salary_cents` and `leave_opening_given` before
+  it takes 057 to 063.
+
+Tests: `review-1.34/*` (share, leave, ifrs, words), `sorted`, `usage`, `leave`, `easyfile` and
+`sars-statements`, each failing without its fix.
+
 ### Code scanning (CodeQL), first run
 
 - The Accounts screen's download links carried the period's dates unencoded (flagged as text

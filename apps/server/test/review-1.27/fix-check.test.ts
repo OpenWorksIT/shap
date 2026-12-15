@@ -4,7 +4,8 @@
  */
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ACCOUNTANT_TERMS_VERSION, FILING_SEASON_DATES, SARS_CHECKED_TO, financialYear } from '@shap/shared';
+import { ACCOUNTANT_TERMS_VERSION, FILING_SEASON_DATES, SARS_CHECKED_TO, addDays, financialYear, vat201Due, vatPeriod } from '@shap/shared';
+import { today } from '../../src/lib/books.js';
 import { createDb } from '../../src/db/index.js';
 import { ClientDbs, clientDbName, healthOf, MAX_CLIENT_POOLS, migrateClients, saveHealth } from '../../src/lib/practice.js';
 import { buildStatements } from '../../src/statements/build.js';
@@ -158,11 +159,16 @@ describe('the check of the 1.27.0 fixes', () => {
   it('works the returns out for the day the list is shown, not the day the checks ran (accounting 6)', async () => {
     const id = await addClient('Made-up Dated Returns CC');
     const db = await clientDb(id);
-    await db`update settings set setup_done = true, business_type = 'company', vat_registered = true, vat_number = '4740101508', vat_category = 'A', fy_end_month = 2`;
-    // Checked on 25 October: the VAT201 for August and September (due 30 October) was still to come.
-    await saveHealth(env.sql, id, await healthOf(db, '2026-10-25'), new Date());
+    await db`update settings set setup_done = true, business_type = 'company', vat_registered = true, vat_number = '4740101508', vat_category = 'C', fy_end_month = 2`;
+    // The last monthly VAT201 already due (the list shows past returns for 45 days), checked five
+    // days before it was due, when it was still to come. (It was a fixed date, until one day it
+    // was more than 45 days ago.)
+    let p = vatPeriod(today(), 'C', 2);
+    while (vat201Due(p.end) >= today()) p = vatPeriod(addDays(p.start, -1), 'C', 2);
+    const due = vat201Due(p.end);
+    await saveHealth(env.sql, id, await healthOf(db, addDays(due, -5)), new Date());
     const row = (await owner.get('/api/practice')).clients.find((c: { id: string }) => c.id === id);
-    expect(row.health.deadlines.find((d: { key: string }) => d.key === 'vat201-2026-09-30')).toMatchObject({ due: '2026-10-30', past: true });
+    expect(row.health.deadlines.find((d: { key: string }) => d.key === `vat201-${p.end}`)).toMatchObject({ due, past: true });
   });
 
   it('names an earlier ended year not approved yet (IFRS 5)', async () => {

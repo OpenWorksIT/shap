@@ -26,6 +26,8 @@ interface Vat201Data {
   handVatAddedCents?: number;
   handVatOffCents?: number;
   handVatLines?: number;
+  /** A linked practice's Sorted: its documents with VAT in fields 1 and 4, and invoices without VAT in none. */
+  sorted?: { withVat: number; noVat: number; noVatCents: number } | null;
 }
 
 const periodLabel = (p: { start: string; end: string }) =>
@@ -103,6 +105,18 @@ export function Vat201() {
           in this period ({data.handVatLines} line{data.handVatLines === 1 ? '' : 's'}). Shap leaves out what it can tell is a payment to or refund from SARS (VAT against the bank, cash, a card, your own money or SARS’s other taxes, such as PAYE), and import VAT journalled against the bank looks the same, so it isn’t counted here either. The boxes below are worked out from invoices, costs and assets, so they leave these out: whether and where they go on the return (a cash sale, a correction) is yours or your accountant’s to decide before you file.
         </div>
       ) : null}
+      {data.sorted && (
+        <div className="banner signal small">
+          Fields 1 and 4 hold the practice’s tax invoices and credit notes from Sorted (Accounts → From Sorted), as Sorted sent them.
+          {data.sorted.noVat > 0 && (
+            <>
+              {' '}
+              {data.sorted.noVat === 1 ? 'One of Sorted’s invoices' : `${data.sorted.noVat} of Sorted’s invoices`} (<Money cents={data.sorted.noVatCents} />) carry no VAT, so they’re in no field: whether
+              they should, and how to put it right, is for you and your accountant before you file.
+            </>
+          )}
+        </div>
+      )}
       <section className="panel">
         <div className="panel-head spread">
           <strong>VAT201 for {periodLabel(data.period)}</strong>

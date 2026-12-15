@@ -70,10 +70,14 @@ standard asks that the books alone can't settle.
   through them. Nothing due on the SBC table is nothing to book;
 - stock carried above what it will sell for (write it down: Inventory → Valuation);
 - work in progress at the year end (a job that will make a loss; work done but not invoiced);
-- invoices more than a year overdue (write them off if they won't be paid);
-- with employees on payroll, or day labour of about 24 hours a month: leave pay and bonuses owed
-  at the year end; with any day labour, PAYE and the Compensation Fund (and UIF from about 24
-  hours a month) owing on day wages;
+- invoices more than a year overdue (write them off if they won't be paid), a linked Sorted's
+  patients' accounts too;
+- with employees on payroll: the annual leave pay owed at the year end against what Leave pay owed
+  holds then (the owner books it: Payroll → Leave; docs/LEAVE.md), and bonuses owed (28.8); with day
+  labour of about 24 hours a month, its leave; with any day labour, PAYE and the Compensation Fund
+  (and UIF from about 24 hours a month) owing on day wages;
+- with usage billing (docs/USAGE.md): the months up to the year end invoiced after it, or not in
+  yet, with the supplier's cost for them, to accrue;
 - the assurance the public interest score asks for, if the statements don't have it;
 - a close corporation: members' interest in deficit (the accounting officer reports it to CIPC,
   s62(3)), and loans to members (all members' written consent, s52).
@@ -134,5 +138,6 @@ https://www.acts.co.za/companies_act_2008/r351_26__interpretation_of_regulations
 
 - The cash flow statement leaves out assets bought without cash (7.18) but leaves their VAT in
   working capital.
-- Leave balances, escalating leases, components of an asset, deferred tax: journals by the
-  accountant where material (docs/IFRS.md lists them all).
+- Escalating leases, components of an asset, deferred tax (the asset on leave pay owed
+  included), and leave pay owed beyond Shap's leave records: journals by the accountant where
+  material (docs/IFRS.md lists them all).

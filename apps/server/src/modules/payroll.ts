@@ -13,7 +13,7 @@
  *     SDL owed                             Cr SDL
  *     the bank (or wherever it's paid from) Cr net pay
  */
-import { addDays, addMonths, formatDate, SDL_THRESHOLD_CENTS, compact, sarsEmployerInput, employeeTaxDetailsInput, isSaId, birthDateFromId, employerProblems, certificateProblems, certificateNumber, easyfileText, FROM_THE_EMPLOYER, latin1, type EasyfileEmployer, type EasyfileCertificate, keptNumber, uifSarsRefFor, payeRefProblem, taxNumberProblem, idNumberProblem, sdlRefFor, dividendInput, dividendTax, financialYear, microDividendTax, dwtDue, emp201Due, employeeInput, employeeLeaveProblem, payLine, payLineInput, payRunInput, sarsPaymentInput, taxYearEnd, type AgeBand, entity, paysOutProfit, payoutWord, dailyRateCents, daysWithin, monthEnd as endOfMonth, formatDays, LEAVE_KIND_INFO } from '@shap/shared';
+import { addDays, addMonths, formatDate, SDL_THRESHOLD_CENTS, compact, sarsEmployerInput, employeeTaxDetailsInput, isSaId, birthDateFromId, employerProblems, certificateProblems, certificateNumber, easyfileText, FROM_THE_EMPLOYER, latin1, type EasyfileEmployer, type EasyfileCertificate, keptNumber, uifSarsRefFor, payeRefProblem, taxNumberProblem, idNumberProblem, sdlRefFor, dividendInput, dividendTax, financialYear, microDividendTax, dwtDue, emp201Due, employeeInput, employeeLeaveProblem, payLine, payLineInput, payRunInput, sarsPaymentInput, taxYearEnd, type AgeBand, entity, paysOutProfit, payoutWord, dailyRateCents, daysWithin, monthEnd as endOfMonth, formatDays, formatDaysExact, LEAVE_KIND_INFO } from '@shap/shared';
 import PDFDocument from 'pdfkit';
 import { z } from 'zod';
 import { can, requireAccess, requireRole, userOrThrow } from '../auth.js';
@@ -82,11 +82,17 @@ function compute(e: EmployeeRow, pay: { salaryCents: number; overtimeCents: numb
  * paid the annual leave they're owed on their last day (s40), as the leave records have it unless
  * the owner gave the days.
  */
-export function leaveOnLine(leave: Awaited<ReturnType<typeof loadLeave>>[number], line: { salaryCents: number; leavePaidOutGiven: number | null }, period: string, runId: string) {
+export function leaveOnLine(
+  leave: Awaited<ReturnType<typeof loadLeave>>[number],
+  line: { salaryCents: number; monthlySalaryCents?: number | null; leavePaidOutGiven: number | null },
+  period: string,
+  runId: string,
+) {
   const start = `${period}-01`;
   const end = endOfMonth(start);
   const dpw = leave.terms.daysPerWeek;
-  const day = dailyRateCents(line.salaryCents, dpw);
+  // A day's pay is from the month's full salary, not the month's pay (lowered for a part month).
+  const day = dailyRateCents(Math.max(line.monthlySalaryCents ?? 0, line.salaryCents), dpw);
   const unpaidDays = Math.round(leave.entries.filter((x) => !x.paid && !x.adjustment).reduce((t, x) => t + daysWithin(x, start, end, dpw), 0) * 100) / 100;
   const unpaidCents = Math.min(line.salaryCents, Math.round(unpaidDays * day));
   const leaving = Boolean(leave.terms.endDate && leave.terms.endDate >= start && leave.terms.endDate <= end);
@@ -98,8 +104,8 @@ async function recomputeRun(tx: Tx, runId: string) {
   const [run] = await tx<{ payDate: string; period: string }[]>`select pay_date::text, period from pay_runs where id = ${runId}`;
   const settings = await getSettings(tx);
   const yearStart = `${Number(taxYearEnd(run!.payDate).slice(0, 4)) - 1}-03-01`;
-  const lines = await tx<{ id: string; salaryCents: number; overtimeCents: number; commissionCents: number; extraCents: number; employeeId: string; leavePaidOutGiven: string | null }[]>`
-    select id, salary_cents, overtime_cents, commission_cents, extra_cents, employee_id, leave_paid_out_given from pay_lines where run_id = ${runId}`;
+  const lines = await tx<{ id: string; salaryCents: number; monthlySalaryCents: string | null; overtimeCents: number; commissionCents: number; extraCents: number; employeeId: string; leavePaidOutGiven: string | null }[]>`
+    select id, salary_cents, monthly_salary_cents, overtime_cents, commission_cents, extra_cents, employee_id, leave_paid_out_given from pay_lines where run_id = ${runId}`;
   for (const l of lines) {
     const [e] = await tx<EmployeeRow[]>`select * from employees where id = ${l.employeeId}`;
     // Once-off pay already paid to this employee earlier in the tax year (other runs, paid before
@@ -108,7 +114,12 @@ async function recomputeRun(tx: Tx, runId: string) {
       select coalesce(sum(x.extra_cents + x.leave_paid_out_cents), 0)::bigint as t from pay_lines x join pay_runs r on r.id = x.run_id
       where x.employee_id = ${l.employeeId} and r.id <> ${runId} and r.pay_date >= ${yearStart}::date and r.pay_date < ${run!.payDate}::date`;
     const [leave] = await loadLeave(tx, l.employeeId);
-    const lv = leaveOnLine(leave!, { salaryCents: Number(l.salaryCents), leavePaidOutGiven: l.leavePaidOutGiven == null ? null : Number(l.leavePaidOutGiven) }, run!.period, runId);
+    const lv = leaveOnLine(
+      leave!,
+      { salaryCents: Number(l.salaryCents), monthlySalaryCents: l.monthlySalaryCents == null ? null : Number(l.monthlySalaryCents), leavePaidOutGiven: l.leavePaidOutGiven == null ? null : Number(l.leavePaidOutGiven) },
+      run!.period,
+      runId,
+    );
     // Leave paid out is taxed as an annual payment (SARS: code 3605), like a bonus.
     const r = compute(e!, { salaryCents: Number(l.salaryCents) - lv.unpaidCents, overtimeCents: Number(l.overtimeCents), commissionCents: Number(l.commissionCents), extraCents: Number(l.extraCents) + lv.outCents, extraBeforeCents: Number(b!.t) }, run!.payDate, settings.sdl);
     await tx`update pay_lines set is_director = ${e!.isDirector}, gross_cents = ${r.grossCents}, paye_cents = ${r.payeCents}, uif_employee_cents = ${r.uifEmployeeCents},
@@ -309,6 +320,10 @@ export async function emp501(db: Db, taxYear: number, kind: 'interim' | 'annual'
  * certificate from the reconciliation and their details for it, and what's missing for each.
  * Nothing is numbered here: numbers are given when the file is made.
  */
+/** Why a certificate isn't in the e@syFile file. */
+export const MEDICAL_LEFT_OUT =
+  'Left out of the file: Shap takes the medical scheme fees tax credit off their PAYE, but doesn’t keep their medical scheme contributions, which SARS’s certificate needs with the credit (codes 4005 and 4116). Capture their certificate in e@syFile, with the contributions, after importing the rest.';
+
 export async function easyfileFor(db: Db, taxYear: number, kind: 'interim' | 'annual') {
   const r = await emp501(db, taxYear, kind);
   const s = await getSettings(db);
@@ -333,9 +348,12 @@ export async function easyfileFor(db: Db, taxYear: number, kind: 'interim' | 'an
     address: se.address,
   };
   const ids = r.employees.map((e) => e.id);
-  const rows = ids.length ? await db<{ id: string; taxDetails: unknown }[]>`select id, tax_details from employees where id = any(${ids}::uuid[])` : [];
+  const rows = ids.length ? await db<{ id: string; taxDetails: unknown; medicalMembers: number }[]>`select id, tax_details, medical_members from employees where id = any(${ids}::uuid[])` : [];
   const certificates = r.employees.map((e) => {
     const d = employeeTaxDetailsInput.parse(rows.find((x) => x.id === e.id)?.taxDetails ?? {});
+    // PAYE with the medical scheme fees tax credit taken off: the certificate carries the credit with
+    // the contributions (4005, 4116, 4497), and Shap doesn't keep the contributions.
+    const medical = Number(rows.find((x) => x.id === e.id)?.medicalMembers ?? 0) > 0;
     const sa = isSaId(e.idNumber);
     const cert: Omit<EasyfileCertificate, 'number'> = {
       type: e.certificate,
@@ -362,13 +380,21 @@ export async function easyfileFor(db: Db, taxYear: number, kind: 'interim' | 'an
       payeCents: e.codes[4102],
       uifCents: e.codes[4141],
       sdlCents: e.codes[4142],
+      noTaxReason: medical ? '08' : '02',
     };
     // An interim certificate (08) for someone still employed at the end of August; a final one (02)
     // for the year, or for someone who left by then.
     const month: '08' | '02' = kind === 'annual' || (e.endDate && e.endDate <= r.to) ? '02' : '08';
     // (What's the employer's to give is said once, with the employer's details: it's missing for
     // every certificate only while it's missing there.)
-    return { employeeId: e.id, name: e.name, month, cert, problems: certificateProblems({ ...cert, number: '' }).filter((p) => !FROM_THE_EMPLOYER.test(p)) };
+    return {
+      employeeId: e.id,
+      name: e.name,
+      month,
+      cert,
+      problems: certificateProblems({ ...cert, number: '' }).filter((p) => !FROM_THE_EMPLOYER.test(p)),
+      leftOut: medical ? MEDICAL_LEFT_OUT : null,
+    };
   });
   return { r, employer, employerProblems: employerProblems(employer), certificates };
 }
@@ -391,7 +417,13 @@ export function registerPayrollRoutes(app: FastifyInstance, ctx: Ctx): void {
   const owner = { preHandler: requireRole('owner') };
 
   // ---------------------------------------------------------------- employees
-  app.get('/api/employees', { preHandler: requireAccess('payroll.view') }, async () => sql`select * from employees order by active desc, name`);
+  // Their bank account, home address and cellphone (for SARS's certificates) and bank details are for
+  // whoever runs the payroll: someone who only reads it sees the rest.
+  app.get('/api/employees', { preHandler: requireAccess('payroll.view') }, async (req) => {
+    const rows = await sql<Record<string, unknown>[]>`select * from employees order by active desc, name`;
+    if (can(userOrThrow(req), 'payroll.run')) return rows;
+    return rows.map(({ taxDetails: _t, bankDetails: _b, ...rest }) => ({ ...rest, taxDetails: {}, bankDetails: '' }));
+  });
 
   app.post('/api/employees', { preHandler: requireAccess('payroll.run') }, async (req) => {
     const user = userOrThrow(req);
@@ -399,7 +431,8 @@ export function registerPayrollRoutes(app: FastifyInstance, ctx: Ctx): void {
     const leaveProblem = employeeLeaveProblem(input);
     if (leaveProblem) throw badRequest(leaveProblem);
     const { taxDetails, ...rest } = input;
-    const [row] = await sql<{ id: string }[]>`insert into employees ${sql({ ...rest, taxDetails: sql.json((taxDetails ?? {}) as never) } as never)} returning id`;
+    // Saved from the form, which asks what was owed when the leave records start: it's been given.
+    const [row] = await sql<{ id: string }[]>`insert into employees ${sql({ ...rest, leaveOpeningGiven: true, taxDetails: sql.json((taxDetails ?? {}) as never) } as never)} returning id`;
     await audit(sql, { userId: user.id, action: 'create', entity: 'employee', entityId: row!.id, ip: req.ip });
     return row;
   });
@@ -420,7 +453,7 @@ export function registerPayrollRoutes(app: FastifyInstance, ctx: Ctx): void {
     if (early?.d && early.d < input.startDate) throw badRequest(`Leave is recorded from ${formatDate(early.d, 'long')}, before that start date: change or remove that leave first`);
     // Their details for the tax certificate are changed only when they're sent.
     const { taxDetails, ...rest } = input;
-    const r = await sql`update employees set ${sql({ ...rest, ...(taxDetails ? { taxDetails: sql.json(taxDetails as never) } : {}) } as never)} where id = ${id}`;
+    const r = await sql`update employees set ${sql({ ...rest, leaveOpeningGiven: true, ...(taxDetails ? { taxDetails: sql.json(taxDetails as never) } : {}) } as never)} where id = ${id}`;
     if (!r.count) throw notFound('Employee');
     // Draft pay runs pick up the change.
     await sql.begin(async (tx) => recomputeDrafts(tx, id));
@@ -447,7 +480,7 @@ export function registerPayrollRoutes(app: FastifyInstance, ctx: Ctx): void {
       const people = await tx<EmployeeRow[]>`
         select * from employees where active and start_date <= ${monthEnd}::date and (end_date is null or end_date >= ${monthStart}::date) order by name`;
       if (!people.length) throw badRequest('Add an employee first (and check their start date)');
-      for (const e of people) await tx`insert into pay_lines (run_id, employee_id, salary_cents) values (${run!.id}, ${e.id}, ${e.salaryCents})`;
+      for (const e of people) await tx`insert into pay_lines (run_id, employee_id, salary_cents, monthly_salary_cents) values (${run!.id}, ${e.id}, ${e.salaryCents}, ${e.salaryCents})`;
       await recomputeRun(tx, run!.id);
       return run!.id;
     });
@@ -493,7 +526,10 @@ export function registerPayrollRoutes(app: FastifyInstance, ctx: Ctx): void {
     const input = parse(payLineInput, req.body);
     await draft(sql, id);
     await sql.begin(async (tx) => {
+      // The month's full salary stays as it was unless the month's pay is more (a raise): lowered for a
+      // part month, it's still the month's full salary a day's pay is worked from.
       const r = await tx`update pay_lines set salary_cents = ${input.salaryCents}, overtime_cents = ${input.overtimeCents}, commission_cents = ${input.commissionCents}, extra_cents = ${input.extraCents}, note = ${input.note},
+        monthly_salary_cents = greatest(coalesce(monthly_salary_cents, ${input.salaryCents}), ${input.salaryCents}),
         leave_paid_out_given = ${input.leavePaidOutDays} where run_id = ${id} and employee_id = ${employeeId}`;
       if (!r.count) throw notFound('Employee in this pay run');
       await recomputeRun(tx, id);
@@ -724,7 +760,7 @@ export function registerPayrollRoutes(app: FastifyInstance, ctx: Ctx): void {
       );
     }
     const ef = await easyfileFor(sql, year, qy.kind);
-    return { ...r, easyfile: { employer: ef.employerProblems, employees: ef.certificates.map((c) => ({ id: c.employeeId, problems: c.problems })) } };
+    return { ...r, easyfile: { employer: ef.employerProblems, employees: ef.certificates.map((c) => ({ id: c.employeeId, problems: c.leftOut ? [] : c.problems, leftOut: c.leftOut })) } };
   });
 
   /**
@@ -736,13 +772,16 @@ export function registerPayrollRoutes(app: FastifyInstance, ctx: Ctx): void {
     const user = userOrThrow(req);
     const qy = parse(z.object({ year: z.coerce.number().int().min(2000).max(2100), kind: z.enum(['interim', 'annual']), test: z.enum(['0', '1']).default('0') }), req.query);
     const ef = await easyfileFor(sql, qy.year, qy.kind);
-    const missing = [...ef.employerProblems, ...ef.certificates.flatMap((c) => c.problems.map((p) => `${c.name}: ${p}`))];
+    // Those whose certificates Shap can't make whole are left out, and the screen says so.
+    const inFile = ef.certificates.filter((c) => !c.leftOut);
+    const missing = [...ef.employerProblems, ...inFile.flatMap((c) => c.problems.map((p) => `${c.name}: ${p}`))];
     if (missing.length) throw badRequest(`The e@syFile file needs: ${missing.slice(0, 6).join('; ')}${missing.length > 6 ? `; and ${missing.length - 6} more` : ''}.`);
     if (!ef.certificates.length) throw badRequest('No final pay runs in this period: there are no certificates to put in a file.');
+    if (!inFile.length) throw badRequest('Every certificate is left out of the file (the medical scheme fees tax credit): capture them in e@syFile.');
     const numbered = await sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(hashtext('shap:tax_certificates'))`;
       const out: EasyfileCertificate[] = [];
-      for (const c of ef.certificates) {
+      for (const c of inFile) {
         const [had] = await tx<{ number: string }[]>`select number from tax_certificates where employee_id = ${c.employeeId} and transaction_year = ${qy.year} and month = ${c.month}`;
         let number = had?.number;
         if (!number) {
@@ -755,7 +794,7 @@ export function registerPayrollRoutes(app: FastifyInstance, ctx: Ctx): void {
       return out;
     });
     const text = easyfileText({ ...ef.employer, live: qy.test !== '1' }, numbered);
-    await audit(sql, { userId: user.id, action: 'export', entity: 'easyfile', entityId: null, ip: req.ip, details: { taxYear: qy.year, kind: qy.kind, certificates: numbered.length, test: qy.test === '1' } });
+    await audit(sql, { userId: user.id, action: 'export', entity: 'easyfile', entityId: null, ip: req.ip, details: { taxYear: qy.year, kind: qy.kind, certificates: numbered.length, leftOut: ef.certificates.length - inFile.length, test: qy.test === '1' } });
     reply.header('content-type', 'text/csv; charset=iso-8859-1');
     reply.header('content-disposition', `attachment; filename="PAYE-${ef.employer.payeRef}-${ef.employer.period}${qy.test === '1' ? '-TEST' : ''}.csv"`);
     return reply.send(Buffer.from(latin1(text)));
@@ -929,11 +968,11 @@ function renderPayslip(d: {
     'Earnings',
     [
       ['Salary', line.salaryCents],
-      ...(unpaid ? ([[`Unpaid leave (${formatDays(Number(line.unpaidLeaveDays))})`, -unpaid]] as [string, number][]) : []),
+      ...(unpaid ? ([[`Unpaid leave (${formatDaysExact(Number(line.unpaidLeaveDays))})`, -unpaid]] as [string, number][]) : []),
       ...(line.overtimeCents ? ([['Overtime', line.overtimeCents]] as [string, number][]) : []),
       ...(line.commissionCents ? ([['Commission', line.commissionCents]] as [string, number][]) : []),
       ...(line.extraCents ? ([[line.note || 'Bonus', line.extraCents]] as [string, number][]) : []),
-      ...(out ? ([[`Annual leave paid out (${formatDays(Number(line.leavePaidOutDays))})`, out]] as [string, number][]) : []),
+      ...(out ? ([[`Annual leave paid out (${formatDaysExact(Number(line.leavePaidOutDays))})`, out]] as [string, number][]) : []),
     ],
     top,
   );

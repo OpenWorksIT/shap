@@ -4,7 +4,7 @@
  */
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { formatDate, formatZar, type UsageComparison } from '@shap/shared';
+import { formatDate, formatZar, UNEXPECTED, type UsageComparison } from '@shap/shared';
 import { api, ApiError } from '../lib/api';
 import { useApi } from '../lib/hooks';
 import { useAuthed } from '../lib/session';
@@ -75,7 +75,8 @@ export function UsageBilling() {
       toast(r.problem ? r.problem : r.documentId ? 'Invoice made' : 'Nothing to invoice for that month', r.problem ? 'error' : undefined);
       await reload();
     } catch (err) {
-      toast(err instanceof ApiError ? err.message : 'That didn’t work', 'error');
+      if (!(err instanceof ApiError)) console.error(err);
+      toast(err instanceof ApiError ? err.message : UNEXPECTED, 'error');
     }
   };
 
@@ -162,7 +163,13 @@ export function UsageBilling() {
                             {s?.clientName}
                             <div className="xs muted">{s?.name}</div>
                           </td>
-                          <td className="small">{used.length ? used.map((l) => `${l.count.toLocaleString('en-ZA')} ${l.kind}`).join(', ') : <span className="muted">Nothing</span>}</td>
+                          <td className="small">
+                            {used.length ? (
+                              used.map((l) => `${l.count.toLocaleString('en-ZA')} ${(data.prices.find((p) => p.kind === l.kind)?.label ?? l.kind).toLowerCase()}`).join(', ')
+                            ) : (
+                              <span className="muted">Nothing</span>
+                            )}
+                          </td>
                           <td className="small">
                             {m.documentId ? (
                               <Link to={`/documents/${m.documentId}`}>
@@ -241,10 +248,11 @@ function SourceDrawer({ source, onClose, onSaved, onKey }: { source: Source | nu
       }
       await onSaved();
     } catch (err) {
+      if (!(err instanceof ApiError)) console.error(err);
       if (err instanceof ApiError) {
         setFields(err.fields);
         setError(err.message);
-      } else setError('That didn’t work');
+      } else setError(UNEXPECTED);
     }
   };
 
@@ -256,7 +264,8 @@ function SourceDrawer({ source, onClose, onSaved, onKey }: { source: Source | nu
       onKey({ name: source.name, key: r.key });
       await onSaved();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'That didn’t work');
+      if (!(err instanceof ApiError)) console.error(err);
+      setError(err instanceof ApiError ? err.message : UNEXPECTED);
     }
   };
 
@@ -306,6 +315,11 @@ function SourceDrawer({ source, onClose, onSaved, onKey }: { source: Source | nu
           <input type="checkbox" checked={v.send} onChange={(e) => setV({ ...v, send: e.target.checked })} /> Issue each month’s invoice and email it to the client (else it waits as a
           draft)
         </label>
+        <p className="xs muted">
+          {v.send
+            ? 'Each month’s invoice goes to the client as soon as the month comes in, on the counts the service sends and with VAT at the standard rate, without anyone checking it first. What it says is yours to answer for (terms 3.1 and 3.3): leave it as a draft if you want to check it, or if another VAT treatment applies (a client abroad, say).'
+            : 'Each month’s invoice waits as a draft, with VAT at the standard rate, for you to check and issue.'}
+        </p>
         {source && (
           <>
             <label className="check">
@@ -361,7 +375,8 @@ function Prices({ prices, canEdit, onChanged }: { prices: Price[]; canEdit: bool
       await api(`/api/usage/prices/${p.id}`, { method: 'DELETE' });
       await onChanged();
     } catch (err) {
-      toast(err instanceof ApiError ? err.message : 'That didn’t work', 'error');
+      if (!(err instanceof ApiError)) console.error(err);
+      toast(err instanceof ApiError ? err.message : UNEXPECTED, 'error');
     }
   };
   return (
@@ -414,7 +429,7 @@ function Prices({ prices, canEdit, onChanged }: { prices: Price[]; canEdit: bool
           </table>
         </div>
       ) : (
-        <p className="small muted">No prices yet: a month comes in as a draft invoice without what has no price.</p>
+        <p className="small muted">No prices yet: a month comes in as a draft invoice, leaving out any kind of usage that has no price.</p>
       )}
       {v && (
         <div className="stack" style={{ borderTop: '1px solid var(--rule, #ddd)', paddingTop: 10 }}>
@@ -470,7 +485,8 @@ function SupplierCheck({ onClose }: { onClose: () => void }) {
     try {
       setResult(await api('/api/usage/check', { body: { month, csv: await file.text() } }));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'That didn’t work');
+      if (!(err instanceof ApiError)) console.error(err);
+      setError(err instanceof ApiError ? err.message : UNEXPECTED);
     }
   };
   const off = result?.rows.filter((r) => !r.ok).length ?? 0;
@@ -494,7 +510,7 @@ function SupplierCheck({ onClose }: { onClose: () => void }) {
         {result && (
           <>
             <div className={`banner small ${off ? 'warn' : 'ok'}`}>
-              {off ? `${off} line${off === 1 ? '' : 's'} don’t agree` : 'Every count agrees'} ({result.months} client{result.months === 1 ? '' : 's'} sent this month
+              {off ? `${off} line${off === 1 ? ' doesn’t' : 's don’t'} agree` : 'Every count agrees'} ({result.months} client{result.months === 1 ? '' : 's'} sent this month
               {result.skipped ? `; ${result.skipped} row${result.skipped === 1 ? '' : 's'} of the file couldn’t be read` : ''}).
             </div>
             <div className="table-wrap">
@@ -505,7 +521,7 @@ function SupplierCheck({ onClose }: { onClose: () => void }) {
                     <th>What</th>
                     <th className="num">Came in</th>
                     <th className="num">Supplier billed</th>
-                    <th className="num">At your cost price</th>
+                    <th className="num">Each, from the supplier, for their count</th>
                     <th className="num">Supplier’s amount</th>
                   </tr>
                 </thead>
@@ -517,10 +533,10 @@ function SupplierCheck({ onClose }: { onClose: () => void }) {
                         <div className="xs muted">{r.reference}</div>
                       </td>
                       <td>{r.kind ?? <span className="muted">{r.supplierName} (no price says what it is)</span>}</td>
-                      <td className="num">{r.ours ?? '—'}</td>
-                      <td className="num">{r.theirs ?? '—'}</td>
-                      <td className="num">{r.expectedCents !== null ? formatZar(r.expectedCents) : '—'}</td>
-                      <td className="num">{r.billedCents !== null ? formatZar(r.billedCents) : '—'}</td>
+                      <td className="num">{r.ours ?? '–'}</td>
+                      <td className="num">{r.theirs ?? '–'}</td>
+                      <td className="num">{r.expectedCents !== null ? formatZar(r.expectedCents) : '–'}</td>
+                      <td className="num">{r.billedCents !== null ? formatZar(r.billedCents) : '–'}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -20,6 +20,10 @@ interface EmployeeLeaveRow {
   leaveOpeningAnnual: string | number;
   leaveOpeningSick: string | number;
   leaveOpeningFamily: string | number;
+  leaveOpeningGiven: boolean;
+  active: boolean;
+  /** The last day of the last final pay run's month for them. */
+  lastPaidThrough: string | null;
 }
 
 export interface LeaveEntryRow {
@@ -41,7 +45,9 @@ export function leaveTerms(e: EmployeeLeaveRow): LeaveEmployee {
   const dpw = Number(e.leaveDaysPerWeek) || 5;
   return {
     startDate: e.startDate,
-    endDate: e.endDate,
+    // No longer employed, with no leaving day given: their leave stops where their pay did (the last
+    // final pay run's month), or where Shap's records for them start.
+    endDate: e.endDate ?? (e.active === false ? (e.lastPaidThrough ?? e.leaveFrom ?? e.startDate) : null),
     daysPerWeek: dpw,
     annualDays: e.annualLeaveDays == null ? bceaAnnualDays(dpw) : Number(e.annualLeaveDays),
     familyDays: Number(e.familyLeaveDays),
@@ -53,7 +59,9 @@ export function leaveTerms(e: EmployeeLeaveRow): LeaveEmployee {
 }
 
 const EMPLOYEE_COLUMNS = `id, name, is_director, salary_cents, start_date::text, end_date::text, leave_days_per_week, annual_leave_days, family_leave_days, leave_from::text,
-  leave_opening_annual, leave_opening_sick, leave_opening_family`;
+  leave_opening_annual, leave_opening_sick, leave_opening_family, leave_opening_given, active,
+  (select (to_date(max(r.period), 'YYYY-MM') + interval '1 month' - interval '1 day')::date::text
+   from pay_lines pl join pay_runs r on r.id = pl.run_id where pl.employee_id = employees.id and r.status = 'final') as last_paid_through`;
 
 export interface EmployeeLeave {
   employee: EmployeeLeaveRow;
@@ -90,10 +98,10 @@ export function balancesOn(l: EmployeeLeave, on: string, exceptRun?: string): Le
   return leaveBalances(l.terms, records(l), l.paidOut.filter((p) => p.runId !== exceptRun), on);
 }
 
-/** The month's salary a day's pay is worked out from on a day: the last final pay run's up to then, else what's on file. */
+/** The month's full salary a day's pay is worked out from on a day: the last final pay run's up to then (not lowered for a part month), else what's on file. */
 export async function salaryOn(db: Db, employeeId: string, on: string, fallback: number): Promise<number> {
   const [r] = await db<{ s: string }[]>`
-    select l.salary_cents::text as s from pay_lines l join pay_runs r on r.id = l.run_id
+    select coalesce(l.monthly_salary_cents, l.salary_cents)::text as s from pay_lines l join pay_runs r on r.id = l.run_id
     where l.employee_id = ${employeeId} and r.status = 'final' and r.pay_date <= ${on}::date order by r.pay_date desc limit 1`;
   return r ? Number(r.s) : Number(fallback);
 }
@@ -120,7 +128,8 @@ export async function leaveOwedAt(db: Db, on: string): Promise<LeaveOwed> {
     if (days <= 0) continue;
     const salary = await salaryOn(db, l.employee.id, on, l.employee.salaryCents);
     const dayCents = Math.round(dailyRateCents(salary, l.terms.daysPerWeek));
-    people.push({ employeeId: l.employee.id, name: l.employee.name, isDirector: l.employee.isDirector, days, dayCents, cents: Math.round(days * dailyRateCents(salary, l.terms.daysPerWeek)), left: Boolean(l.employee.endDate && l.employee.endDate < on) });
+    // The day's pay to the cent, as shown, so each line multiplies out.
+    people.push({ employeeId: l.employee.id, name: l.employee.name, isDirector: l.employee.isDirector, days, dayCents, cents: Math.round(days * dayCents), left: Boolean(l.employee.endDate && l.employee.endDate < on) });
   }
   return { on, people, cents: people.reduce((t, p) => t + p.cents, 0), directorsCents: people.filter((p) => p.isDirector).reduce((t, p) => t + p.cents, 0) };
 }

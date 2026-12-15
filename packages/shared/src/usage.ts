@@ -20,13 +20,19 @@ export const usageMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'A month l
 /** A kind of usage, as the service names it: lower case letters, digits, _ . and -. */
 export const usageKind = z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,39}$/, 'A short name in lower case, like claim or membership_check');
 const amount = z.number().int().min(0).max(100_000_000);
+/** The most of one kind in a month: what one line of an invoice takes. */
+export const MAX_USAGE_COUNT = 1_000_000;
+/** The most prices kept (a kind's price from each day it changed): what the check looks through. */
+export const MAX_USAGE_PRICES = 500;
+/** The most rows read from a supplier's file. */
+export const MAX_SUPPLIER_ROWS = 20_000;
 
 /** What a service sends for a month that's over: how many of each kind. */
 export const usageMonthInput = z
   .object({
     month: usageMonth,
     lines: z
-      .array(z.object({ kind: usageKind, count: z.number().int().min(0).max(10_000_000) }))
+      .array(z.object({ kind: usageKind, count: z.number().int().min(0).max(MAX_USAGE_COUNT, `At most ${MAX_USAGE_COUNT.toLocaleString('en-ZA')} of a kind in a month`) }))
       .min(1, 'Send at least one line')
       .max(50),
   })
@@ -103,7 +109,23 @@ export interface SupplierUsageRow {
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-const findCol = (header: string[], words: string[]) => header.findIndex((h) => words.some((w) => norm(h).split(' ').includes(w)));
+/**
+ * Each column the file needs, found by its heading: a heading that's exactly one of the words first,
+ * then one that has one of them in it, and never a column already taken ("Practice number" is the
+ * client's, so "number" doesn't take it for the count).
+ */
+function findCols(header: string[], wanted: Record<string, string[]>): Record<string, number> {
+  const taken = new Set<number>();
+  const out: Record<string, number> = {};
+  for (const exact of [true, false])
+    for (const [k, words] of Object.entries(wanted)) {
+      if (out[k] !== undefined && out[k] >= 0) continue;
+      const i = header.findIndex((h, j) => !taken.has(j) && words.some((w) => (exact ? norm(h) === w : norm(h).split(' ').includes(w))));
+      out[k] = i;
+      if (i >= 0) taken.add(i);
+    }
+  return out;
+}
 
 /**
  * The supplier's breakdown of its invoice, as a CSV with a header row: a column for the client
@@ -113,11 +135,14 @@ const findCol = (header: string[], words: string[]) => header.findIndex((h) => w
  */
 export function readSupplierUsage(rows: string[][]): { lines: SupplierUsageRow[]; skipped: number; why?: string } {
   if (rows.length < 2) return { lines: [], skipped: 0, why: 'The file has no rows under its header.' };
+  if (rows.length - 1 > MAX_SUPPLIER_ROWS) return { lines: [], skipped: 0, why: `The file has more than ${MAX_SUPPLIER_ROWS.toLocaleString('en-ZA')} rows: split it by month or by client.` };
   const header = rows[0]!;
-  const ref = findCol(header, ['reference', 'ref', 'account', 'practice', 'user', 'client']);
-  const name = findCol(header, ['type', 'kind', 'description', 'transaction', 'item']);
-  const count = findCol(header, ['count', 'quantity', 'qty', 'number', 'transactions', 'volume']);
-  const amt = findCol(header, ['amount', 'value', 'total', 'cost']);
+  const { ref, name, count, amt } = findCols(header, {
+    ref: ['reference', 'ref', 'account', 'practice', 'user', 'client'],
+    name: ['type', 'kind', 'description', 'transaction', 'item'],
+    count: ['count', 'quantity', 'qty', 'number', 'transactions', 'volume'],
+    amt: ['amount', 'value', 'total', 'cost'],
+  }) as { ref: number; name: number; count: number; amt: number };
   if (ref < 0 || name < 0 || count < 0)
     return { lines: [], skipped: 0, why: 'The file needs a header row with a column for the client (reference or account), one for what was used (type) and one for how many (count).' };
   const lines: SupplierUsageRow[] = [];
@@ -166,14 +191,30 @@ export function compareUsage(
   month: string,
 ): UsageComparison[] {
   const day = monthLastDay(month);
-  const kindOf = (supplierName: string): string | null => {
-    const n = norm(supplierName);
-    const p = prices.find((x) => norm(x.supplierName || x.kind) === n) ?? prices.find((x) => norm(x.kind) === n);
-    return p?.kind ?? null;
+  // Looked up by name, not searched for each row: a big file and a long price list stay quick.
+  const bySupplierName = new Map<string, string>();
+  const byKind = new Map<string, string>();
+  for (const x of prices) {
+    if (!bySupplierName.has(norm(x.supplierName || x.kind))) bySupplierName.set(norm(x.supplierName || x.kind), x.kind);
+    if (!byKind.has(norm(x.kind))) byKind.set(norm(x.kind), x.kind);
+  }
+  const kindOf = (supplierName: string): string | null => bySupplierName.get(norm(supplierName)) ?? byKind.get(norm(supplierName)) ?? null;
+  const pricesOf = new Map<string, UsagePrice | null>();
+  const priceFor = (kind: string) => {
+    if (!pricesOf.has(kind)) pricesOf.set(kind, priceOn(prices, kind, day));
+    return pricesOf.get(kind)!;
   };
+  const clientOf = new Map<string, string>();
+  for (const o of ours) if (!clientOf.has(norm(o.reference))) clientOf.set(norm(o.reference), o.clientName);
   const key = (ref: string, kind: string) => `${norm(ref)}|${kind}`;
   const out = new Map<string, UsageComparison>();
   for (const o of ours) {
+    // Two sources with the same reference and kind: their counts add up.
+    const had = out.get(key(o.reference, o.kind));
+    if (had) {
+      had.ours = (had.ours ?? 0) + o.count;
+      continue;
+    }
     out.set(key(o.reference, o.kind), {
       reference: o.reference,
       clientName: o.clientName,
@@ -191,7 +232,7 @@ export function compareUsage(
     const k = key(t.reference, kind ?? `?${norm(t.name)}`);
     const row = out.get(k) ?? {
       reference: t.reference,
-      clientName: ours.find((o) => norm(o.reference) === norm(t.reference))?.clientName ?? null,
+      clientName: clientOf.get(norm(t.reference)) ?? null,
       kind,
       supplierName: t.name,
       ours: null,
@@ -203,7 +244,7 @@ export function compareUsage(
     row.supplierName = t.name;
     row.theirs = (row.theirs ?? 0) + t.count;
     if (t.amountCents !== null) row.billedCents = (row.billedCents ?? 0) + t.amountCents;
-    const price = kind ? priceOn(prices, kind, day) : null;
+    const price = kind ? priceFor(kind) : null;
     row.expectedCents = price ? price.costCents * row.theirs : null;
     out.set(k, row);
   }

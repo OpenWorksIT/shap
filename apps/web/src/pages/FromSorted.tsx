@@ -5,7 +5,7 @@
  * to look at, with a button to bring it up to date now and one to unlink.
  */
 import { useState, type FormEvent } from 'react';
-import { formatDate, formatZar, todayIso } from '@shap/shared';
+import { formatDate, formatZar, todayIso, UNEXPECTED } from '@shap/shared';
 import { ErrorBox, Field, Loading, useToast } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { useApi } from '../lib/hooks';
@@ -63,10 +63,11 @@ export function FromSorted() {
     try {
       await fn();
     } catch (err) {
+      if (!(err instanceof ApiError)) console.error(err);
       if (err instanceof ApiError) {
         setFields(err.fields ?? {});
         setProblem(err.message);
-      } else setProblem('That didn’t work. Try again in a moment.');
+      } else setProblem(UNEXPECTED);
     } finally {
       setBusy(false);
       void reload();
@@ -227,7 +228,7 @@ export function FromSorted() {
         </div>
         <p className="xs muted" style={{ margin: '8px 16px 16px' }}>
           Money Sorted recorded waits in an account of its own for each way it came in, until the bank statement shows it arrive: on that line in Bank
-          statements, choose Transfer, from that account. What was written off keeps its VAT. Balances are as the books see them (a debit as positive).
+          statements, choose Transfer, from that account. A medical aid’s shortfall the practice accepted comes off the fees; anything else written off is a bad debt. Shap doesn’t claim back the VAT on what’s written off (VAT Act s22): whether to, and how, is yours and your accountant’s. Balances are as the books see them (a debit as positive).
         </p>
       </section>
     </div>

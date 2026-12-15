@@ -519,7 +519,7 @@ function Returns({ client, list, now, may, onChanged }: { client: PracticeClient
         </div>
       ))}
       <p className="xs muted" style={{ margin: 0 }}>
-        Worked out from their settings; SARS can move a date. Marked as filed by your practice: Shap files nothing and can’t see what SARS has, so check eFiling.
+        Worked out from their settings; SARS, CIPC and the Compensation Fund can move a date. Marked as filed by your practice: Shap files nothing and can’t see what they have, so check with each of them (eFiling for SARS).
       </p>
       {marking && <FiledDrawer client={client} due={marking} onClose={() => setMarking(null)} onSaved={() => (setMarking(null), onChanged())} />}
     </div>

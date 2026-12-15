@@ -68,11 +68,17 @@ async function creditTurnover(db: Ctx['sql'], now: string) {
     select coalesce(sum(case when kind = 'invoice' then total_cents else -total_cents end) filter (where issue_date >= ${from}::date and issue_date <= ${now}::date), 0)::bigint as total,
       min(issue_date) filter (where kind = 'invoice')::text as first
     from documents where status = 'issued' and ((kind = 'invoice' and not counter) or kind = 'credit_note')`;
+  // A practice's patients' accounts from Sorted (modules/sorted.ts): its invoices less credit notes too.
+  const [s] = await db<{ total: number; first: string | null }[]>`
+    select coalesce(sum(case when kind = 'invoice' then total_cents else -total_cents end) filter (where date >= ${from}::date and date <= ${now}::date), 0)::bigint as total,
+      min(date) filter (where kind = 'invoice')::text as first
+    from sorted_entries where not held and kind in ('invoice', 'credit_note')`;
   const [b] = await db<{ total: number; first: string | null }[]>`
     select coalesce(sum(c.amount_cents) filter (where c.date >= ${from}::date and c.date <= ${now}::date), 0)::bigint as total, min(c.date)::text as first
     from costs c join payment_sources s on s.id = c.source_id and s.role = 'bills'`;
   const over = (first: string | null) => (first ? Math.min(365, Math.max(1, Math.round((Date.parse(now) - Date.parse(first)) / 86_400_000) + 1)) : 365);
-  return { invoicedCents: Number(i!.total), invoiceDays: over(i!.first), billedCents: Number(b!.total), billDays: over(b!.first) };
+  const firstInvoice = [i!.first, s!.first].filter(Boolean).sort()[0] ?? null;
+  return { invoicedCents: Number(i!.total) + Number(s!.total), invoiceDays: over(firstInvoice), billedCents: Number(b!.total), billDays: over(b!.first) };
 }
 
 export function registerDashboardRoutes(app: FastifyInstance, ctx: Ctx): void {
@@ -136,7 +142,7 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: Ctx): void {
       sql<{ key: string; balance: number }[]>`
         select a.system_key as key, coalesce(sum(l.amount_cents), 0)::bigint as balance from accounts a
         left join ledger_totals l on l.account_id = a.id and l.date <= ${now}::date
-        where a.system_key in ('bank', 'owner_loan', 'receivables', 'wages_payable', 'payables') group by a.system_key`,
+        where a.system_key in ('bank', 'owner_loan', 'receivables', 'sorted_debtors', 'wages_payable', 'payables') group by a.system_key`,
       !on('jobs') ? none : sql.unsafe(`
         select p.id, p.number, p.name, p.status, c.name as client_name, s.*
         from projects p left join clients c on c.id = p.client_id join (${projectSummarySql}) s on s.id = p.id
@@ -220,7 +226,8 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: Ctx): void {
       // How long clients take to pay, and the business takes to pay its supplier bills, on average:
       // what's owed now against the invoices (or bills) of the last 12 months, or of the days since
       // the first, with their VAT. Rough by nature (a year's average, today's balance): "about".
-      debtorDays: daysOf(bal('receivables'), turnover.invoicedCents, turnover.invoiceDays),
+      // (With a practice's patients' accounts from Sorted, which are debtors too.)
+      debtorDays: daysOf(bal('receivables') + bal('sorted_debtors'), turnover.invoicedCents, turnover.invoiceDays),
       // Supplier bills are what puts anything in creditors: without them, there's nothing to say.
       creditorDays: on('bills') ? daysOf(-bal('payables'), turnover.billedCents, turnover.billDays) : null,
       ownerLoanCents: -bal('owner_loan'),

@@ -88,6 +88,11 @@ export interface EasyfileCertificate {
   /** Employee's and employer's UIF together (4141), and SDL (4142). */
   uifCents: number;
   sdlCents: number;
+  /**
+   * 4150, an IT3(a)'s reason no tax was taken: 02 (they earn less than the tax threshold), or 08
+   * (none because of the medical scheme fees tax credit: then their income tax number is needed).
+   */
+  noTaxReason?: '02' | '08';
 }
 
 /** Latin-1, no commas or pipes, no leading space, no doubled spaces, at most `max` characters. */
@@ -137,11 +142,11 @@ export function birthDateFromId(id: string, thisYear = new Date().getUTCFullYear
 /** A South African ID number (13 digits that add up) rather than a passport. */
 export const isSaId = (v: string | undefined | null) => /^\d{13}$/.test(compact(v ?? '')) && !idNumberProblem(compact(v ?? ''));
 
-/** Initials from first names: letters only, at most five. */
+/** Initials from first names: A to Z only, at most five (SARS refuses accented letters: "Élise" is E). */
 export const initialsOf = (firstNames: string) =>
   firstNames
     .split(/[\s-]+/)
-    .map((n) => n.replace(/[^A-Za-z\xC0-\xFF]/g, '').charAt(0).toUpperCase())
+    .map((n) => n.normalize('NFD').replace(/[^A-Za-z]/g, '').charAt(0).toUpperCase())
     .join('')
     .slice(0, 5);
 
@@ -164,7 +169,7 @@ export function employerProblems(e: EasyfileEmployer): string[] {
   const cell = easyPhone(e.cell);
   if (!phoneOk(tel) && !phoneOk(cell)) out.push('A business or cellphone number for the contact person (digits, starting with 0, at least 10)');
   const mail = easyEmailProblem(e.email);
-  if (mail) out.push(`The contact e-mail ${mail}`);
+  if (mail) out.push(`The contact email ${mail}`);
   if (!/^\d{5}$/.test(e.sic7)) out.push('The business’s SIC7 code (five digits, from SARS’s list)');
   if (!easyText(e.address.street, 26)) out.push('The business’s street (or farm name)');
   if (!easyText(e.address.suburb, 33) && !easyText(e.address.city, 21)) out.push('The business’s suburb or town');
@@ -186,12 +191,13 @@ export function certificateProblems(c: EasyfileCertificate): string[] {
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(c.birthDate)) out.push('Their date of birth');
   if (c.type === 'IRP5' && !c.taxNumber) out.push('Their income tax number (an IRP5 with PAYE needs one)');
+  if (c.type === 'IT3(a)' && c.noTaxReason === '08' && !c.taxNumber) out.push('Their income tax number (no tax because of the medical scheme fees tax credit: SARS needs it then)');
   if (c.taxNumber && taxNumberProblem(c.taxNumber)) out.push(`Their income tax number: ${taxNumberProblem(c.taxNumber)}`);
   if (!/^\d{5}$/.test(c.sic7)) out.push('The SIC7 code');
   if (!phoneOk(easyPhone(c.businessTel))) out.push('A business number to reach them on (the business’s own will do)');
   if (c.cell && !phoneOk(easyPhone(c.cell))) out.push('Their cellphone number (digits, starting with 0)');
   const mail = easyEmailProblem(c.email);
-  if (mail) out.push(`Their e-mail ${mail}`);
+  if (mail) out.push(`Their email ${mail}`);
   if (!easyText(c.residential.street, 26)) out.push('Their home street (or farm name)');
   if (!easyText(c.residential.suburb, 33) && !easyText(c.residential.city, 21)) out.push('Their home suburb or town');
   if (!postalOk(c.residential.postalCode, c.residential.country ?? 'ZA')) out.push('Their home postal code (four digits)');
@@ -234,7 +240,8 @@ export function easyfileText(e: EasyfileEmployer, certs: readonly EasyfileCertif
   const rands = (cents: number) => Math.floor(Math.max(0, cents) / 100);
   const withCents = (cents: number) => (Math.max(0, Math.round(cents)) / 100).toFixed(2);
   const ymd = (iso: string) => iso.replace(/-/g, '');
-  const addr = (a: SarsAddress) => ({ unit: easyText(a.unit, 8), complex: easyText(a.complex, 26), no: easyText(a.streetNo, 8), street: easyText(a.street, 26), suburb: easyText(a.suburb, 33), city: easyText(a.city, 21), code: String(a.postalCode ?? '').trim(), country: (a.country || 'ZA').toUpperCase() });
+  // A postal code is letters and digits only, abroad too (a quote or comma in it would break the line).
+  const addr = (a: SarsAddress) => ({ unit: easyText(a.unit, 8), complex: easyText(a.complex, 26), no: easyText(a.streetNo, 8), street: easyText(a.street, 26), suburb: easyText(a.suburb, 33), city: easyText(a.city, 21), code: String(a.postalCode ?? '').replace(/[^A-Za-z0-9 ]/g, '').trim().slice(0, 10), country: (a.country || 'ZA').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2) || 'ZA' });
 
   // ---------------------------------------------------------------- the employer
   const ea = addr(e.address);
@@ -339,8 +346,9 @@ export function easyfileText(e: EasyfileEmployer, certs: readonly EasyfileCertif
       [4141, e.uifRef ? withCents(uif) : null, 'n'],
       [4142, e.sdlRef ? withCents(sdl) : null, 'n'],
       [4149, irp5 || e.uifRef || e.sdlRef ? withCents(total) : null, 'n'],
-      // An IT3(a): no tax taken off because they earn less than the tax threshold (reason 02).
-      [4150, irp5 ? null : '02', 'n'],
+      // An IT3(a): no tax taken off because they earn less than the tax threshold (02), or because
+      // of the medical scheme fees tax credit (08).
+      [4150, irp5 ? null : (c.noTaxReason ?? '02'), 'n'],
     ]);
     // 6030 adds up the amounts under 3601 to 4497: the income codes, 3699, and the tax codes with 4149.
     amountCents += gross * 100 * 2 + total * 2;

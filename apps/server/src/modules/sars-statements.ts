@@ -13,16 +13,17 @@ import type { Ctx } from '../context.js';
 import { audit } from '../lib/audit.js';
 import { getSettings, today } from '../lib/books.js';
 import { badRequest, notFound } from '../lib/errors.js';
-import { latestStatement, statementCheck, statements, STATEMENT_MONTHS } from '../lib/sars-statements.js';
+import { latestStatement, statementCheck, statements, STATEMENT_MONTHS, STATEMENTS_SHOWN } from '../lib/sars-statements.js';
 import { parse } from '../lib/validate.js';
 
 export function registerSarsStatementRoutes(app: FastifyInstance, ctx: Ctx): void {
   const { sql } = ctx;
 
-  /** Each statement, newest first, with the books' figure beside it; which ones the forecast uses. */
+  /** The newest statements (STATEMENTS_SHOWN), with the books' figure beside each; which ones the forecast uses. */
   app.get('/api/sars-statements', { preHandler: requireAccess('reports.view') }, async () => {
     const now = today();
     const list = await statements(sql);
+    const [{ kept }] = await sql<[{ kept: number }]>`select count(*)::int as kept from sars_statements`;
     const used = new Set<string>();
     for (const k of ['vat', 'paye', 'income_tax'] as const) {
       const s = await latestStatement(sql, k, now);
@@ -30,7 +31,7 @@ export function registerSarsStatementRoutes(app: FastifyInstance, ctx: Ctx): voi
     }
     const out = [];
     for (const s of list) out.push({ ...s, check: await statementCheck(sql, s), forecast: used.has(s.id) });
-    return { statements: out, forecastMonths: STATEMENT_MONTHS };
+    return { statements: out, forecastMonths: STATEMENT_MONTHS, older: Math.max(0, kept - STATEMENTS_SHOWN) };
   });
 
   /** A statement typed in (or typed again for the same kind and day: it replaces that one). */

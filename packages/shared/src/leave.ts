@@ -50,7 +50,7 @@ export type FamilyReason = keyof typeof FAMILY_REASONS;
 
 /** What the shared parental leave note says, wherever a parent's leave is recorded. */
 export const PARENT_NOTE =
-  'Since the Constitutional Court’s order of 3 October 2025 (Van Wyk), until Parliament amends the BCEA, the parents of a child born, adopted (under two) or born to a surrogate share four months and ten days of leave between them, as they agree (one employed parent alone has all of it); a birth mother may start four weeks before the birth and doesn’t work for six weeks after it. The BCEA doesn’t make the employer pay it: the UIF pays benefits, claimed with the Department of Employment and Labour. Check the details with your accountant or a labour adviser.';
+  'Since the Constitutional Court’s order of 3 October 2025 (Van Wyk), until Parliament amends the BCEA, the parents of a child born, adopted (under two) or born to a surrogate share four months and ten days of leave between them, as they agree (one employed parent alone has all of it); a birth mother may start four weeks before the birth and may not work for six weeks after it, unless a doctor or midwife certifies she’s fit to (s25(3)). The BCEA doesn’t make the employer pay it: the UIF pays benefits, claimed with the Department of Employment and Labour. Check the details with your accountant or a labour practitioner.';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -237,6 +237,13 @@ export function leaveBalances(e: LeaveEmployee, records: readonly LeaveRecord[],
 }
 
 /** Days rounded to the half day for showing (leave is taken in whole or half days). */
+/** Days beside an amount worked out from them: to the hundredth, as the amount is ("20.79 days"; "21 days" when it's whole). */
+export function formatDaysExact(days: number): string {
+  const d = Math.round(days * 100) / 100;
+  if (Number.isInteger(d * 2)) return formatDays(d);
+  return `${d.toFixed(2)} days`;
+}
+
 export function formatDays(days: number): string {
   const d = Math.round(days * 2) / 2;
   const s = Number.isInteger(d) ? String(d) : d.toFixed(1);

@@ -25,14 +25,20 @@ import {
   readLink,
   SORTED_DAYS_PER_REQUEST,
   SORTED_DEBTORS,
+  SORTED_DISCIPLINES,
   SORTED_EVERY_HOURS,
   SORTED_LINK_API,
   SORTED_LOOK_BACK_DAYS,
   SORTED_METHODS,
   SORTED_MONEY,
+  SORTED_SHORTFALLS,
   SORTED_WHAT_HAPPENS,
+  SORTED_WRITE_OFF_KINDS,
   SORTED_WRITTEN_OFF,
   sortedFeesName,
+  formatDate,
+  formatZar,
+  vatRateOn,
   type SortedMethod,
 } from '@shap/shared';
 import { z } from 'zod';
@@ -90,7 +96,8 @@ const booksAnswer = z.object({
   owedBeforeCents: z.number().int().min(-10_000_000_000).max(10_000_000_000),
   days: z
     .array(
-      z.object({ date: day, invoiced: z.number().int(), invoicedVat: z.number().int(), credited: z.number().int(), creditedVat: z.number().int(), received: z.number().int(), writtenOff: z.number().int() }).passthrough(),
+      // Only these figures are kept: anything else beside them is dropped, not stored.
+      z.object({ date: day, invoiced: z.number().int(), invoicedVat: z.number().int(), credited: z.number().int(), creditedVat: z.number().int(), received: z.number().int(), writtenOff: z.number().int() }),
     )
     .max(500),
   invoices: z
@@ -98,8 +105,12 @@ const booksAnswer = z.object({
     .max(ROWS),
   creditNotes: z.array(z.object({ number: key, date: day, invoice: key, discipline: text(60), exclVatCents: z.number().int().min(-100_000_000).max(100_000_000), vatCents: z.number().int().min(-100_000_000).max(100_000_000), totalCents: cents })).max(ROWS),
   payments: z.array(z.object({ id: key, date: day, invoice: key, method: text(30), amountCents: cents })).max(ROWS),
-  writeOffs: z.array(z.object({ id: key, date: day, invoice: key, amountCents: cents })).max(ROWS),
+  writeOffs: z.array(z.object({ id: key, date: day, invoice: key, amountCents: cents, kind: z.enum(SORTED_WRITE_OFF_KINDS).optional() })).max(ROWS),
 });
+
+/** Everything in an answer is dated within the days asked for. */
+const withinDays = (b: Books) =>
+  [...b.days, ...b.invoices, ...b.creditNotes, ...b.payments, ...b.writeOffs].every((x) => x.date >= b.from && x.date <= b.to);
 type Books = z.infer<typeof booksAnswer>;
 
 interface LinkRow {
@@ -136,7 +147,10 @@ interface Entry {
   accountId: string;
 }
 
-const rand = (c: number) => `R${(c / 100).toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const rand = formatZar;
+const longDate = (d: string) => formatDate(d);
+/** "a payment", "an invoice", "a write-off". */
+const named = (k: Kind) => ({ opening: 'the opening balance', invoice: 'an invoice', credit_note: 'a credit note', payment: 'a payment', write_off: 'a write-off' })[k];
 const few = (xs: string[], max = 5) => (xs.length > max ? `${xs.slice(0, max).join(', ')} and ${xs.length - max} more` : xs.join(', '));
 
 async function liveLink(db: Db): Promise<LinkRow | null> {
@@ -156,6 +170,7 @@ async function ensureAccounts(db: Db): Promise<void> {
   };
   await made(SORTED_DEBTORS.key, SORTED_DEBTORS.name, 'asset', [SORTED_DEBTORS.code, '1111', '1112', '1119'], 'trade_receivables');
   await made(SORTED_WRITTEN_OFF.key, SORTED_WRITTEN_OFF.name, 'expense', [SORTED_WRITTEN_OFF.code, '6172', '6179'], 'operating_expenses');
+  await made(SORTED_SHORTFALLS.key, SORTED_SHORTFALLS.name, 'income', [SORTED_SHORTFALLS.code, '4191', '4199'], 'revenue');
   for (const m of SORTED_METHODS) {
     const a = SORTED_MONEY[m];
     await made(a.key, a.name, 'asset', [a.code, `${a.code}0`], a.line);
@@ -167,11 +182,17 @@ async function ensureAccounts(db: Db): Promise<void> {
   }
 }
 
-/** The fees account for a discipline: one each, made the first time it appears. */
-async function feesAccount(db: Db, discipline: string): Promise<string> {
-  const slug = discipline.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
-  const k = slug ? `sorted_fees_${slug}` : 'sorted_fees';
-  const [a] = await db<{ id: string }[]>`select ensure_account(${k}, ${sortedFeesName(discipline)}, 'income', ${['4110', '4111', '4112', '4113', '4114', '4115', '4116', '4117', '4118', '4119']}) as id`;
+/**
+ * The fees account for one of Sorted's disciplines: one each, made the first time it appears. A
+ * discipline Sorted doesn't have goes to "Fees (Sorted)", so what's sent can't name accounts.
+ */
+async function feesAccount(db: Db, discipline: string, made: Map<string, string>): Promise<string> {
+  const known = (SORTED_DISCIPLINES as readonly string[]).includes(discipline) ? discipline : '';
+  const k = known ? `sorted_fees_${known}` : 'sorted_fees';
+  const had = made.get(k);
+  if (had) return had;
+  const [a] = await db<{ id: string }[]>`select ensure_account(${k}, ${sortedFeesName(known)}, 'income', ${['4110', '4111', '4112', '4113', '4114', '4115', '4116', '4117', '4118', '4119']}) as id`;
+  made.set(k, a!.id);
   return a!.id;
 }
 
@@ -186,14 +207,24 @@ async function entriesOf(db: Db, b: Books, problems: Problem[]): Promise<Entry[]
   const out: Entry[] = [];
   const base = { invoice: '', accountKind: '', discipline: '', method: '', exclVatCents: 0, vatCents: 0, vatRateBp: 0 };
   const rateOf = new Map<string, number>();
+  const accounts = new Map<string, string>();
+  const unknown = new Set<string>();
+  const offRate: string[] = [];
   for (const i of b.invoices) {
     if (i.exclVatCents + i.vatCents !== i.totalCents) {
       problems.push({ level: 'fail', text: `Sorted sent invoice ${i.number} with amounts that don’t add up (${rand(i.exclVatCents)} and VAT ${rand(i.vatCents)} for ${rand(i.totalCents)}): it’s left out until Sorted sends it right.` });
       continue;
     }
+    if (i.discipline && !(SORTED_DISCIPLINES as readonly string[]).includes(i.discipline)) unknown.add(i.discipline.slice(0, 40));
+    // VAT at a rate other than the one for the invoice's day (15% from 1 May 2025, say).
+    if (i.vatRateBp > 0 && i.vatRateBp !== vatRateOn(i.date)) offRate.push(i.number);
     rateOf.set(i.number, i.vatRateBp);
-    out.push({ ...base, kind: 'invoice', key: i.number, date: i.date, accountKind: i.account, discipline: i.discipline, exclVatCents: i.exclVatCents, vatCents: i.vatCents, vatRateBp: i.vatRateBp, totalCents: i.totalCents, accountId: await feesAccount(db, i.discipline) });
+    out.push({ ...base, kind: 'invoice', key: i.number, date: i.date, accountKind: i.account, discipline: i.discipline, exclVatCents: i.exclVatCents, vatCents: i.vatCents, vatRateBp: i.vatRateBp, totalCents: i.totalCents, accountId: await feesAccount(db, i.discipline, accounts) });
   }
+  if (unknown.size)
+    problems.push({ level: 'warn', text: `Sorted sent fees for a discipline this Shap doesn’t know (${few([...unknown])}): they’re in “Fees (Sorted)”. If Sorted has a new discipline, Shap may need updating.` });
+  if (offRate.length)
+    problems.push({ level: 'warn', text: `${offRate.length === 1 ? 'Invoice' : 'Invoices'} ${few(offRate)} from Sorted ${offRate.length === 1 ? 'charges' : 'charge'} VAT at a rate other than the one for ${offRate.length === 1 ? 'its' : 'their'} day: ${offRate.length === 1 ? 'it’s' : 'they’re'} on the VAT201 as Sorted sent ${offRate.length === 1 ? 'it' : 'them'}. Check ${offRate.length === 1 ? 'it' : 'them'} in Sorted, with your accountant.` });
   for (const c of b.creditNotes) {
     if (c.exclVatCents + c.vatCents !== c.totalCents) {
       problems.push({ level: 'fail', text: `Sorted sent credit note ${c.number} with amounts that don’t add up: it’s left out until Sorted sends it right.` });
@@ -202,15 +233,18 @@ async function entriesOf(db: Db, b: Books, problems: Problem[]): Promise<Entry[]
     // A credit note's rate is its invoice's (as brought in, or as sent now).
     const [inv] = await db<{ rate: number }[]>`select vat_rate_bp as rate from sorted_entries where kind = 'invoice' and key = ${c.invoice} order by came_at desc limit 1`;
     const rate = rateOf.get(c.invoice) ?? inv?.rate ?? (c.vatCents > 0 && c.exclVatCents > 0 ? Math.round((c.vatCents * 10_000) / c.exclVatCents) : 0);
-    out.push({ ...base, kind: 'credit_note', key: c.number, date: c.date, invoice: c.invoice, discipline: c.discipline, exclVatCents: c.exclVatCents, vatCents: c.vatCents, vatRateBp: rate, totalCents: c.totalCents, accountId: await feesAccount(db, c.discipline) });
+    out.push({ ...base, kind: 'credit_note', key: c.number, date: c.date, invoice: c.invoice, discipline: c.discipline, exclVatCents: c.exclVatCents, vatCents: c.vatCents, vatRateBp: rate, totalCents: c.totalCents, accountId: await feesAccount(db, c.discipline, accounts) });
   }
   for (const p of b.payments) {
     const m = (SORTED_METHODS as readonly string[]).includes(p.method) ? (p.method as SortedMethod) : null;
     if (!m) problems.push({ level: 'warn', text: `A payment on invoice ${p.invoice} came in a way this Shap doesn’t know (“${p.method}”): it’s in suspense, to sort out.` });
     out.push({ ...base, kind: 'payment', key: p.id, date: p.date, invoice: p.invoice, method: p.method, totalCents: p.amountCents, accountId: await accountOf(db, m ? SORTED_MONEY[m].key : 'suspense') });
   }
+  // A scheme's shortfall the practice accepted comes off the fees; anything else written off is a bad debt.
   const writtenOff = await accountOf(db, SORTED_WRITTEN_OFF.key);
-  for (const w of b.writeOffs) out.push({ ...base, kind: 'write_off', key: w.id, date: w.date, invoice: w.invoice, totalCents: w.amountCents, accountId: writtenOff });
+  const shortfalls = await accountOf(db, SORTED_SHORTFALLS.key);
+  for (const w of b.writeOffs)
+    out.push({ ...base, kind: 'write_off', key: w.id, date: w.date, invoice: w.invoice, method: w.kind ?? 'bad_debt', totalCents: w.amountCents, accountId: w.kind === 'shortfall' ? shortfalls : writtenOff });
   return out;
 }
 
@@ -249,9 +283,9 @@ export async function bringSorted(ctx: Pick<Ctx, 'secrets' | 'config'>, db: Sql,
   if (health.practice.vatRegistered && !s!.vatRegistered)
     problems.push({ level: 'fail', text: `The practice’s Sorted charges VAT (VAT number ${health.practice.vatNumber || 'not given'}), but this business isn’t registered for VAT in Settings: the VAT it charges comes in to the VAT account all the same. One of the two needs changing.` });
   else if (health.practice.vatRegistered && s!.vatNumber && health.practice.vatNumber && health.practice.vatNumber !== s!.vatNumber)
-    problems.push({ level: 'fail', text: `The practice’s Sorted has VAT number ${health.practice.vatNumber}, and this business ${s!.vatNumber}: they’re one business only if they’re the same.` });
+    problems.push({ level: 'fail', text: `The practice’s Sorted has VAT number ${health.practice.vatNumber}, and this business has ${s!.vatNumber}. Sorted’s books come into these books only if they’re the same business: check which number is right.` });
   else if (!health.practice.vatRegistered && s!.vatRegistered)
-    problems.push({ level: 'warn', text: 'This business is registered for VAT, but the practice’s Sorted charges none: its invoices come in without VAT.' });
+    problems.push({ level: 'warn', text: 'This business is registered for VAT, but the practice’s Sorted charges none: its invoices come in without VAT, and so they’re in no field of the VAT201. Whether they should carry VAT is for you and your accountant.' });
   if (health.check.fails > 0) problems.push({ level: 'warn', text: `Sorted’s own accounts check finds ${health.check.fails} thing${health.check.fails === 1 ? '' : 's'} to fix (Sorted: Books → Check). What it sends may change once they’re fixed.` });
 
   const on = opts.on ?? today();
@@ -259,13 +293,18 @@ export async function bringSorted(ctx: Pick<Ctx, 'secrets' | 'config'>, db: Sql,
   const lock = await applyMonthLock(db);
   const closed = (d: string) => Boolean(lock && d <= lock);
   let brought = 0;
+  // An earlier link brought these patients' accounts in up to the day before this one's first day.
+  const [before] = await db<{ n: number }[]>`select count(*)::int as n from sorted_entries where link_id <> ${link.id}`;
+  const continues = before!.n > 0;
+  let owedOff = false;
   const from = link.broughtThrough ? [addDays(link.broughtThrough, 1 - SORTED_LOOK_BACK_DAYS), link.startsOn].sort().at(-1)! : link.startsOn;
   for (let a = from; a <= on; a = addDays(a, SORTED_DAYS_PER_REQUEST)) {
     const b = [addDays(a, SORTED_DAYS_PER_REQUEST - 1), on].sort()[0]!;
     let books: Books;
     try {
       const r = booksAnswer.safeParse(await call(`/api/link/shap/books?from=${a}&to=${b}`, BOOKS_MS));
-      if (!r.success || r.data.from !== a || r.data.to !== b) throw new LinkError('The practice’s Sorted answered in a way this Shap doesn’t read: one of the two may need updating.', 502, 'link_answer');
+      if (!r.success || r.data.from !== a || r.data.to !== b || !withinDays(r.data))
+        throw new LinkError('The practice’s Sorted answered in a way this Shap doesn’t read: one of the two may need updating.', 502, 'link_answer');
       books = r.data;
     } catch (err) {
       // What came in before this run of days stays; the next try starts again from here.
@@ -274,19 +313,35 @@ export async function bringSorted(ctx: Pick<Ctx, 'secrets' | 'config'>, db: Sql,
     }
     const entries = await entriesOf(db, books, problems);
     await db.begin(async (tx) => {
-      // What was owed the day before the link's first day: once, against suspense.
-      if (a === link.startsOn) {
+      // What was owed at the start of the link's first day: once, against suspense, dated that day
+      // (so a first day just after a closed month still comes in). Not when an earlier link already
+      // brought these patients' accounts up to the day before: they're in the books already.
+      if (a === link.startsOn && !continues) {
         const [had] = await tx`select 1 from sorted_entries where link_id = ${link.id} and kind = 'opening'`;
         if (!had && books.owedBeforeCents !== 0) {
-          const date = addDays(link.startsOn, -1);
           await tx`
             insert into sorted_entries (link_id, kind, key, date, total_cents, account_id, held)
-            values (${link.id}, 'opening', 'opening', ${date}, ${books.owedBeforeCents}, ${await accountOf(tx, 'suspense')}, ${closed(date)})`;
+            values (${link.id}, 'opening', 'opening', ${link.startsOn}, ${books.owedBeforeCents}, ${await accountOf(tx, 'suspense')}, ${closed(link.startsOn)})`;
+        }
+      } else if (!owedOff) {
+        // What Sorted says was owed before these days against what came in before them: a change in
+        // Sorted further back than the days asked for again (a write-off undone months later, say).
+        const [had] = await tx<{ t: string }[]>`
+          select coalesce(sum(case when kind in ('invoice', 'opening') then total_cents else -total_cents end), 0)::bigint::text as t
+          from sorted_entries where date < ${a}::date and not (kind = 'opening' and date = ${a}::date)`;
+        if (Number(had!.t) !== books.owedBeforeCents) {
+          owedOff = true;
+          problems.push({
+            level: 'fail',
+            text: `Sorted says the patients owed ${rand(books.owedBeforeCents)} at the start of ${longDate(a)}, and what came in from it says ${rand(Number(had!.t))}: something changed in Sorted before then, further back than Shap asks again. Bring the books in again; if it stays, tell OpenWorks through Feedback.`,
+          });
         }
       }
+      // These days' entries as they are here, and any entry Sorted now dates in these days that was
+      // dated elsewhere before (a payment moved out of a closed month stays where it was).
       const were = await tx<{ id: string; kind: Kind; key: string; date: string; totalCents: number; exclVatCents: number; vatCents: number; accountId: string; held: boolean }[]>`
         select id, kind, key, date::text, total_cents, excl_vat_cents, vat_cents, account_id, held from sorted_entries
-        where link_id = ${link.id} and kind <> 'opening' and date between ${a}::date and ${b}::date`;
+        where link_id = ${link.id} and kind <> 'opening' and (date between ${a}::date and ${b}::date or key = any(${entries.map((e) => e.key)}::text[]))`;
       const byKey = new Map(were.map((w) => [`${w.kind}|${w.key}`, w]));
       const sent = new Set<string>();
       for (const e of entries) {
@@ -295,7 +350,10 @@ export async function bringSorted(ctx: Pick<Ctx, 'secrets' | 'config'>, db: Sql,
         const w = byKey.get(k);
         if (w && same(e, w)) continue;
         if (w && (closed(w.date) || closed(e.date)) && !w.held) {
-          problems.push({ level: 'fail', text: `Sorted changed ${e.kind.replace('_', ' ')} ${e.kind === 'payment' || e.kind === 'write_off' ? `on invoice ${e.invoice}` : e.key} in a closed period (${w.date}): these books keep it as it came. Reopen the month to bring the change in.` });
+          problems.push({
+            level: 'fail',
+            text: `Sorted changed ${e.kind === 'payment' || e.kind === 'write_off' ? `${named(e.kind)} on invoice ${e.invoice}` : `${e.kind === 'invoice' ? 'invoice' : 'credit note'} ${e.key}`} in a closed period (${longDate(w.date < e.date ? w.date : e.date)}): these books keep it as it came. Reopen the month to bring the change in.`,
+          });
           continue;
         }
         const hold = closed(e.date);
@@ -309,9 +367,9 @@ export async function bringSorted(ctx: Pick<Ctx, 'secrets' | 'config'>, db: Sql,
       }
       // What Sorted no longer has for these days (a write-off undone): gone from an open period.
       for (const w of were) {
-        if (sent.has(`${w.kind}|${w.key}`)) continue;
+        if (sent.has(`${w.kind}|${w.key}`) || w.date < a || w.date > b) continue;
         if (closed(w.date) && !w.held) {
-          problems.push({ level: 'fail', text: `Sorted no longer has a ${w.kind.replace('_', ' ')} of ${rand(Number(w.totalCents))} dated ${w.date}, in a closed period: these books keep it. Reopen the month to take it out.` });
+          problems.push({ level: 'fail', text: `Sorted no longer has ${named(w.kind)} of ${rand(Number(w.totalCents))} dated ${longDate(w.date)}, in a closed period: these books keep it. Reopen the month to take it out.` });
           continue;
         }
         await tx`delete from sorted_entries where id = ${w.id}`;
@@ -329,7 +387,7 @@ export async function bringSorted(ctx: Pick<Ctx, 'secrets' | 'config'>, db: Sql,
     : await db`update sorted_entries set held = false where link_id = ${link.id} and held returning id`;
   brought += released.count;
   const [{ waiting }] = await db<[{ waiting: number }]>`select count(*)::int as waiting from sorted_entries where link_id = ${link.id} and held`;
-  if (waiting > 0) problems.push({ level: 'warn', text: `${waiting} of Sorted’s records ${waiting === 1 ? 'is' : 'are'} dated in a closed period (up to ${lock}): kept, but not in the books until that month is reopened.` });
+  if (waiting > 0) problems.push({ level: 'warn', text: `${waiting} of Sorted’s records ${waiting === 1 ? 'is' : 'are'} dated in a closed period (up to ${longDate(lock!)}): kept, but not in the books until that month is reopened.` });
   problems.push(...(await checkDays(db, link.id)));
   const [opening] = await db<{ cents: string; date: string }[]>`select total_cents::text as cents, date::text from sorted_entries where link_id = ${link.id} and kind = 'opening' and not held`;
   await db`select fresh_ledger_totals()`;
@@ -337,7 +395,7 @@ export async function bringSorted(ctx: Pick<Ctx, 'secrets' | 'config'>, db: Sql,
   if (opening && Number(sus!.t) !== 0)
     problems.push({
       level: 'warn',
-      text: `What the patients owed at the end of ${opening.date} (${rand(Number(opening.cents))}) came in against suspense, as the link’s opening balance: once it’s matched to where these books kept those debts until now, a journal moves it there (or to opening balances), and this note goes once suspense is clear.`,
+      text: `What the patients owed at the start of ${longDate(opening.date)} (${rand(Number(opening.cents))}) came in against suspense, as the link’s opening balance: once it’s matched to where these books kept those debts until now, a journal moves it there (or to opening balances), and this note goes once suspense is clear.`,
     });
   await saveProblems(db, link.id, problems, health, on);
   await audit(db, { userId: opts.userId ?? null, actor: opts.userId ? 'user' : 'system', action: 'sorted_brought', entity: 'sorted_link', entityId: link.id, details: { through: on, brought, held: waiting } });
@@ -370,7 +428,7 @@ export async function checkDays(db: Db, linkId: string): Promise<Problem[]> {
   return [
     {
       level: 'fail',
-      text: `What came in from Sorted doesn’t come to Sorted’s own totals for ${few(off.map((o) => `${o.date} (${o.what}: Sorted ${rand(Number(o.sorted))}, here ${rand(Number(o.here))})`), 3)}. Bring the books in again; if it stays, ask OpenWorks.`,
+      text: `What came in from Sorted doesn’t come to Sorted’s own totals for ${few(off.map((o) => `${longDate(o.date)} (${o.what}: Sorted ${rand(Number(o.sorted))}, here ${rand(Number(o.here))})`), 3)}. Bring the books in again; if it stays, tell OpenWorks through Feedback.`,
     },
   ];
 }
@@ -442,8 +500,18 @@ export function registerSortedRoutes(app: FastifyInstance, ctx: Ctx): void {
     const { link, startsOn } = parse(z.object({ link: z.string().trim().min(10).max(400), startsOn: day }), req.body);
     if (await liveLink(real)) throw badRequest('A Sorted is already linked: unlink it first.');
     if (startsOn > today()) throw badRequest('Choose a day that’s come already: the books come in from it.', { fields: { startsOn: 'Not in the future' } });
+    // No further back than two years: each month is a request to Sorted, made while the owner waits.
+    const earliest = addDays(today(), -731);
+    if (startsOn < earliest) throw badRequest(`Choose a day from ${formatDate(earliest)} on: the books come in from Sorted a month at a time, and further back takes too long.`, { fields: { startsOn: `From ${formatDate(earliest)}` } });
+    // An earlier link's records stay in the books: this one carries on from the day after them,
+    // never over them (Sorted names its records afresh for each link, so they'd come in twice).
+    const [last] = await real<{ through: string | null }[]>`select max(e.date)::text as through from sorted_entries e`;
+    const [prev] = await real<{ through: string | null }[]>`select max(brought_through)::text as through from sorted_links where unlinked_at is not null`;
+    const upTo = [last?.through, prev?.through].filter(Boolean).sort().at(-1);
+    if (upTo && startsOn <= upTo)
+      throw badRequest(`These books already have Sorted’s records up to ${formatDate(upTo)}, from the last link: choose ${formatDate(addDays(upTo, 1))} or later, so nothing comes in twice.`, { fields: { startsOn: `From ${formatDate(addDays(upTo, 1))}` } });
     const lock = await applyMonthLock(real);
-    if (lock && startsOn <= lock) throw badRequest(`The books are closed up to ${lock}: choose a day after that, or reopen the months first (Accounts → Locks).`, { fields: { startsOn: `After ${lock}` } });
+    if (lock && startsOn <= lock) throw badRequest(`The books are closed up to ${formatDate(lock)}: choose a day after that, or reopen the months first (Accounts → Locks).`, { fields: { startsOn: `After ${formatDate(lock)}` } });
     const read = readLink(link);
     if (!read) throw badRequest('That isn’t a link from Sorted. In Sorted, the practice manager makes one under Books → Books settings → Link to Shap: it starts with the practice’s Sorted address and ends with /link# and a code.');
     const [s] = await real<{ companyName: string; tradingName: string }[]>`select company_name, trading_name from settings where id`;

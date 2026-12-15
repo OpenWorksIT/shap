@@ -4,7 +4,7 @@
  * books. docs/LEAVE.md.
  */
 import { useEffect, useState, type FormEvent } from 'react';
-import { FAMILY_REASONS, formatDate, formatDays, formatZar, LEAVE_KIND_INFO, LEAVE_KINDS, PARENT_KINDS, PARENT_NOTE, todayIso, type FamilyReason, type LeaveBalances, type LeaveEmployee, type LeaveKind } from '@shap/shared';
+import { FAMILY_REASONS, formatDate, formatDays, formatDaysExact, formatZar, LEAVE_KIND_INFO, LEAVE_KINDS, PARENT_KINDS, PARENT_NOTE, todayIso, type FamilyReason, type LeaveBalances, type LeaveEmployee, type LeaveKind } from '@shap/shared';
 import { Drawer, Empty, ErrorBox, Field, Icon, Loading, Money, useToast } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { useApi } from '../lib/hooks';
@@ -20,6 +20,8 @@ interface Person {
   terms: LeaveEmployee;
   balances: LeaveBalances;
   warnings: string[];
+  /** Their leave records start after they did, and nobody has said what was owed then. */
+  openingNeeded?: boolean;
 }
 interface Entry {
   id: string;
@@ -44,8 +46,11 @@ interface PayOwed {
 }
 
 /** What the balances rest on, wherever they show. */
+/** "A, B and C". */
+const andList = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+
 export const LEAVE_NOTE =
-  'Worked out from the leave recorded here and the BCEA’s least (three weeks’ annual leave a year, six weeks’ sick leave in three years, three family responsibility days a year), with what each person’s terms add. A sectoral determination, a bargaining council or their contract can give more: set it on the employee. Shap keeps the records and does the sums; it isn’t a labour adviser, so check what applies to your business with yours.';
+  'Worked out from the leave recorded here and the BCEA’s least (three weeks’ annual leave a year, six weeks’ sick leave in three years, three family responsibility days a year), with what each person’s terms add. A sectoral determination, a bargaining council or their contract can give more: set it on the employee. Shap keeps the records and does the sums. An aid, not advice: what your business owes its people (the BCEA, a sectoral determination, a bargaining council agreement, their contract) is yours to follow, so check it with your accountant or a labour practitioner.';
 
 export function LeaveTab() {
   const { data, error, reload } = useApi<{ on: string; people: Person[] }>('/api/leave');
@@ -62,6 +67,12 @@ export function LeaveTab() {
             <Icon name="plus" size={18} />
             Record leave
           </button>
+        </div>
+      )}
+      {people.some((p) => p.openingNeeded) && (
+        <div className="banner signal small">
+          Shap’s leave records for {people.filter((p) => p.openingNeeded).map((p) => p.name).join(', ')} start after they did, with nothing owed then. Under Employees, give what
+          each was owed that day (and save it, even if it was nothing), or their balances, payslips and leave paid out on leaving will be short.
         </div>
       )}
       {people.length ? (
@@ -122,6 +133,7 @@ function PersonLeave({ id, onClose, onRecord }: { id: string; onClose: () => voi
         {data.warnings.map((w) => (
           <div key={w} className="banner signal small">{w}</div>
         ))}
+        {data.warnings.length > 0 && <p className="xs muted">{LEAVE_NOTE}</p>}
         <div className="row">
           <button className="btn primary" onClick={() => onRecord()}>
             <Icon name="plus" size={18} />
@@ -228,7 +240,7 @@ function LeaveDrawer({ people, employeeId, entry, onClose, onSaved }: { people: 
       const body = { ...f, toDate: f.adjustment ? f.fromDate : f.toDate, days: Number(f.days) };
       const r = await api<{ finalRuns?: string[] }>(entry ? `/api/leave/${entry.id}` : '/api/leave', { method: entry ? 'PUT' : 'POST', body });
       const runs = r.finalRuns ?? [];
-      toast(runs.length ? `Saved. The pay run for ${runs.join(', ')} is final: reopen it to take the unpaid days off` : 'Saved');
+      toast(runs.length ? `Saved. The pay run${runs.length === 1 ? '' : 's'} for ${andList(runs)} ${runs.length === 1 ? 'is' : 'are'} final: reopen ${runs.length === 1 ? 'it' : 'them'} to take the unpaid days off` : 'Saved');
       onSaved();
     } catch (err) {
       if (!(err instanceof ApiError)) console.error(err);
@@ -358,7 +370,7 @@ function LeavePayOwed() {
     setBusy(true);
     try {
       const r = await api<{ alsoBooked: string[] }>('/api/leave/pay-owed', { body: { fyEnd: data.fy.end } });
-      toast(r.alsoBooked.length ? `Booked, and the later year ends again (${r.alsoBooked.map((d) => formatDate(d)).join(', ')})` : 'Booked: it’s in the books at the year end');
+      toast(r.alsoBooked.length ? `Booked, and booked again for the year ends after it (${andList(r.alsoBooked.map((d) => formatDate(d)))})` : 'Booked: it’s in the books at the year end');
       await reload();
     } catch (err) {
       if (!(err instanceof ApiError)) console.error(err);
@@ -398,7 +410,7 @@ function LeavePayOwed() {
                     {p.name}
                     {p.left && <div className="xs muted">left, not yet paid out</div>}
                   </td>
-                  <td className="num">{formatDays(p.days)}</td>
+                  <td className="num">{formatDaysExact(p.days)}</td>
                   <td className="num hide-sm"><Money cents={p.dayCents} /></td>
                   <td className="num"><Money cents={p.cents} /></td>
                 </tr>
@@ -421,19 +433,19 @@ function LeavePayOwed() {
             ? `In the books: ${formatZar(data.booked.owedCents)}, booked ${formatDate(data.booked.createdAt.slice(0, 10))}.`
             : `${formatZar(data.booked.owedCents)} was booked on ${formatDate(data.booked.createdAt.slice(0, 10))}; the leave records now show ${formatZar(data.owed.cents)}. Book it again to put that in the books.`
           : data.ended
-            ? `Not in the books yet. Leave pay owed in the books at the year end: ${formatZar(data.booksCents)}.`
+            ? `Not booked for this year end yet: Leave pay owed holds ${formatZar(data.booksCents)} at the year end.`
             : 'The year hasn’t ended: book it once it has.'}
       </p>
       {isOwner && data.ended && !data.locked && !same && (data.owed.cents !== 0 || data.booked || data.booksCents !== 0) && (
         <div className="row">
           <button className="btn primary" disabled={busy} onClick={() => void book()}>
-            {data.booked ? 'Book it again' : 'Book it in the books'}
+            {data.booked ? 'Book it again' : 'Book it'}
           </button>
         </div>
       )}
       {data.locked && <p className="xs muted">That year is closed: reopening it (Accounts → Locks) comes first.</p>}
       <p className="xs muted">
-        Annual leave owed at a year end is a liability in the books (IFRS for SMEs 28.6), at each person’s day’s pay then (BCEA s35), not discounted: Shap books the year’s change against salaries (a director’s against their remuneration). Sick, family responsibility and parents’ leave aren’t paid out, so nothing is owed for them. For tax, leave pay counts only once it’s paid (Income Tax Act s7B): Shap’s tax estimates add the year’s increase back. A figure from the leave records, for your accountant to check.
+        Annual leave owed at a year end is a liability in the books (IFRS for SMEs 28.6), at each person’s day’s pay then (BCEA s35), not discounted: Shap books the year’s change against salaries (a director’s against their remuneration). Sick, family responsibility and parents’ leave aren’t carried over to be paid out: the BCEA gives a sick leave cycle’s days at its start (s22), so nothing more is owed for them at a year end. For tax, leave pay counts only once it’s paid (Income Tax Act s7B): Shap’s tax estimates add the year’s increase back. A figure from the leave records, for your accountant to check.
       </p>
     </section>
   );

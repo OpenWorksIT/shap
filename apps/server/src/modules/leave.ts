@@ -30,20 +30,27 @@ import { recomputeDrafts } from './payroll.js';
 
 const idParam = z.object({ id: z.string().uuid() });
 
+/** Someone whose leave records start after they did, and nobody has said what they were owed then. */
+export const openingNeeded = (l: EmployeeLeave) => Boolean(l.terms.openingDate && l.terms.openingDate > l.employee.startDate && !l.employee.leaveOpeningGiven && !l.terms.endDate);
+
 /** What to look at in someone's leave, in words (none when all's well). */
 export function leaveWarnings(l: EmployeeLeave, on: string): string[] {
   const b = balancesOn(l, on);
   const out: string[] = [];
   const left = l.terms.endDate && l.terms.endDate < on;
+  if (openingNeeded(l))
+    out.push(
+      `Shap’s leave records for ${l.employee.name} start on ${formatDate(l.terms.openingDate, 'long')} with nothing owed then. Under Employees, give what they were owed that day (and save it, even if it was nothing), or their balances, payslips and leave paid out on leaving will be short.`,
+    );
   if (left && b.annual.owedDays > 0)
     out.push(`Left on ${formatDate(l.terms.endDate, 'long')} with ${formatDays(b.annual.owedDays)} of annual leave owed: it’s paid out on leaving (BCEA s40), in their last pay run. If it was paid some other way, record an adjustment saying so.`);
   if (!left && b.annual.overdueDays > 0)
-    out.push(`${formatDays(b.annual.overdueDays)} of annual leave owed is from a cycle that ended more than six months ago: the BCEA says annual leave is granted within six months of its cycle’s end (s20(4)). Agree when it’s taken; whether any can lapse is for the contract and a labour adviser.`);
-  if (b.annual.owedDays < 0) out.push(`${formatDays(-b.annual.owedDays)} more annual leave taken than earned so far: leave in advance, by agreement.`);
+    out.push(`${formatDays(b.annual.overdueDays)} of annual leave owed is from a cycle that ended more than six months ago: the BCEA says annual leave is granted within six months of its cycle’s end (s20(4)). Agree when it’s taken; whether any can lapse is for the contract and a labour practitioner.`);
+  if (b.annual.owedDays < 0) out.push(`${formatDays(-b.annual.owedDays)} more annual leave taken than earned so far: leave in advance. Check it was agreed.`);
   if (b.sick.leftDays < 0)
     out.push(`${formatDays(-b.sick.leftDays)} more paid sick leave than the BCEA gives ${b.sick.firstSixMonths ? 'in the first six months (a day for every 26 worked)' : `in the cycle to ${formatDate(b.sick.cycle.end, 'long')}`}: the rest can be unpaid (mark it unpaid), or taken as annual leave if you both agree.`);
   if (b.family.takenDays > 0 && !b.family.eligible)
-    out.push(`Family responsibility leave in the BCEA is for someone employed over four months who works at least four days a week (s27(1)): this was by agreement.`);
+    out.push(`Family responsibility leave in the BCEA is for someone employed over four months who works at least four days a week (s27(1)): check this was agreed.`);
   else if (b.family.leftDays < 0) out.push(`${formatDays(-b.family.leftDays)} more family responsibility leave than the ${formatDays(b.family.allowedDays)} this cycle gives (to ${formatDate(b.family.cycle.end, 'long')}).`);
   const since = addMonths(on, -12);
   const long = l.entries.filter((x) => x.kind === 'sick' && x.paid && !x.certificate && x.toDate >= since && x.days > 2);
@@ -76,7 +83,7 @@ async function payOwed(db: Db, fy: { start: string; end: string; label: string }
  * the day before, against salaries (a director's part against their remuneration). Replaces what
  * was booked for the year.
  */
-async function bookYear(tx: Tx, fy: { end: string; label: string }, userId: string): Promise<{ owedCents: number; movedCents: number }> {
+async function bookYear(tx: Tx, fy: { start: string; end: string; label: string }, userId: string): Promise<{ owedCents: number; movedCents: number }> {
   const [old] = await tx<{ journalId: string | null }[]>`select journal_id from leave_pay_years where fy_end = ${fy.end}`;
   if (old?.journalId) await tx`delete from journals where id = ${old.journalId}`;
   await tx`delete from leave_pay_years where fy_end = ${fy.end}`;
@@ -85,9 +92,19 @@ async function bookYear(tx: Tx, fy: { end: string; label: string }, userId: stri
     select coalesce(-sum(l.amount_cents), 0)::bigint as t from ledger l join accounts a on a.id = l.account_id
     where a.system_key = 'leave_payable' and l.date <= ${fy.end}::date`;
   const moved = owed.cents - Number(bal!.t);
-  // The directors' part of the change: theirs now, less theirs at the year booked before.
-  const [prev] = await tx<{ people: { isDirector: boolean; cents: number }[] }[]>`select people from leave_pay_years where fy_end < ${fy.end}::date order by fy_end desc limit 1`;
-  const directorsBefore = (prev?.people ?? []).filter((p) => p.isDirector).reduce((t, p) => t + Number(p.cents), 0);
+  // The directors' part of the change: theirs now, less theirs in what Leave pay owed held before.
+  // Booked for the year before: as booked. Otherwise their share of what it held, from the leave
+  // records then (an accountant's own journal there, say, isn't all employees').
+  const prevEnd = addDays(fy.start, -1);
+  const [prev] = await tx<{ people: { isDirector: boolean; cents: number }[] }[]>`select people from leave_pay_years where fy_end = ${prevEnd}::date`;
+  const [held] = await tx<{ t: string }[]>`
+    select coalesce(-sum(l.amount_cents), 0)::bigint as t from ledger l join accounts a on a.id = l.account_id
+    where a.system_key = 'leave_payable' and l.date <= ${prevEnd}::date`;
+  let directorsBefore = (prev?.people ?? []).filter((p) => p.isDirector).reduce((t, p) => t + Number(p.cents), 0);
+  if (!prev && Number(held!.t) !== 0) {
+    const then = await leaveOwedAt(tx, prevEnd);
+    directorsBefore = then.cents ? Math.round((Number(held!.t) * then.directorsCents) / then.cents) : 0;
+  }
   const directorsMoved = owed.directorsCents - directorsBefore;
   const employeesMoved = moved - directorsMoved;
   let journalId: string | null = null;
@@ -167,6 +184,7 @@ export function registerLeaveRoutes(app: FastifyInstance, ctx: Ctx): void {
       terms: l.terms,
       balances: balancesOn(l, on),
       warnings: leaveWarnings(l, on),
+      openingNeeded: openingNeeded(l),
     }));
     return { on, people };
   });
