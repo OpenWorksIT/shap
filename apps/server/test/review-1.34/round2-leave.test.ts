@@ -173,6 +173,12 @@ describe('the opening, and the month’s full salary', () => {
     await env.sql.unsafe(update);
     const [l] = await env.sql<{ m: string }[]>`select monthly_salary_cents::text as m from pay_lines where run_id = ${run.id} and employee_id = ${id}`;
     expect(Number(l!.m)).toBe(2_000_000);
+    // And however a draft's line came to hold a part month's pay as its full salary, the next time the
+    // run is worked out (the employee saved, say) it's the salary on file again.
+    await env.sql`update pay_lines set monthly_salary_cents = salary_cents where run_id = ${run.id} and employee_id = ${id}`;
+    await me.post(`/api/employees/${id}`, { name: 'Made-up Draft', salaryCents: 2_000_000, startDate: '2025-03-01' }, 'PUT');
+    const [again] = await env.sql<{ m: string }[]>`select monthly_salary_cents::text as m from pay_lines where run_id = ${run.id} and employee_id = ${id}`;
+    expect(Number(again!.m)).toBe(2_000_000);
     await me.post(`/api/pay-runs/${run.id}`, {}, 'DELETE');
   });
 });

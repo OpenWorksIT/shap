@@ -115,16 +115,19 @@ async function recomputeRun(tx: Tx, runId: string) {
       select coalesce(sum(x.extra_cents + x.leave_paid_out_cents), 0)::bigint as t from pay_lines x join pay_runs r on r.id = x.run_id
       where x.employee_id = ${l.employeeId} and r.id <> ${runId} and r.pay_date >= ${yearStart}::date and r.pay_date < ${run!.payDate}::date`;
     const [leave] = await loadLeave(tx, l.employeeId);
+    // A draft's full month's salary: the salary on file, or the month's pay where that's more (a
+    // raise typed on the line), worked out afresh each time (a draft from before 063 too).
+    const monthly = Math.max(Number(e!.salaryCents), Number(l.salaryCents));
     const lv = leaveOnLine(
       leave!,
-      { salaryCents: Number(l.salaryCents), monthlySalaryCents: l.monthlySalaryCents == null ? null : Number(l.monthlySalaryCents), leavePaidOutGiven: l.leavePaidOutGiven == null ? null : Number(l.leavePaidOutGiven) },
+      { salaryCents: Number(l.salaryCents), monthlySalaryCents: monthly, leavePaidOutGiven: l.leavePaidOutGiven == null ? null : Number(l.leavePaidOutGiven) },
       run!.period,
       runId,
     );
     // Leave paid out is taxed as an annual payment (SARS: code 3605), like a bonus.
     const r = compute(e!, { salaryCents: Number(l.salaryCents) - lv.unpaidCents, overtimeCents: Number(l.overtimeCents), commissionCents: Number(l.commissionCents), extraCents: Number(l.extraCents) + lv.outCents, extraBeforeCents: Number(b!.t) }, run!.payDate, settings.sdl);
     await tx`update pay_lines set is_director = ${e!.isDirector}, gross_cents = ${r.grossCents}, paye_cents = ${r.payeCents}, uif_employee_cents = ${r.uifEmployeeCents},
-      uif_employer_cents = ${r.uifEmployerCents}, sdl_cents = ${r.sdlCents}, net_cents = ${r.netCents}, medical_credit_cents = ${r.medicalCreditCents},
+      uif_employer_cents = ${r.uifEmployerCents}, sdl_cents = ${r.sdlCents}, net_cents = ${r.netCents}, medical_credit_cents = ${r.medicalCreditCents}, monthly_salary_cents = ${monthly},
       unpaid_leave_days = ${lv.unpaidDays}, unpaid_leave_cents = ${lv.unpaidCents}, leave_paid_out_days = ${lv.outDays}, leave_paid_out_cents = ${lv.outCents} where id = ${l.id}`;
   }
 }
