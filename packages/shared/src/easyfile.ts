@@ -142,11 +142,14 @@ export function birthDateFromId(id: string, thisYear = new Date().getUTCFullYear
 /** A South African ID number (13 digits that add up) rather than a passport. */
 export const isSaId = (v: string | undefined | null) => /^\d{13}$/.test(compact(v ?? '')) && !idNumberProblem(compact(v ?? ''));
 
-/** Initials from first names: A to Z only, at most five (SARS refuses accented letters: "Élise" is E). */
+/** Letters that don't come apart into a plain letter and an accent, as they're usually written in A to Z. */
+const PLAIN: Record<string, string> = { Ø: 'O', ø: 'o', Æ: 'A', æ: 'a', Œ: 'O', œ: 'o', Ð: 'D', ð: 'd', Þ: 'T', þ: 't', ß: 's', Ł: 'L', ł: 'l', Đ: 'D', đ: 'd' };
+
+/** Initials from first names: A to Z only, at most five (SARS refuses accented letters: "Élise" is E, "Øystein" O). */
 export const initialsOf = (firstNames: string) =>
   firstNames
     .split(/[\s-]+/)
-    .map((n) => n.normalize('NFD').replace(/[^A-Za-z]/g, '').charAt(0).toUpperCase())
+    .map((n) => n.replace(/[ØøÆæŒœÐðÞþßŁłĐđ]/g, (ch) => PLAIN[ch] ?? '').normalize('NFD').replace(/[^A-Za-z]/g, '').charAt(0).toUpperCase())
     .join('')
     .slice(0, 5);
 
@@ -192,6 +195,8 @@ export function certificateProblems(c: EasyfileCertificate): string[] {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(c.birthDate)) out.push('Their date of birth');
   if (c.type === 'IRP5' && !c.taxNumber) out.push('Their income tax number (an IRP5 with PAYE needs one)');
   if (c.type === 'IT3(a)' && c.noTaxReason === '08' && !c.taxNumber) out.push('Their income tax number (no tax because of the medical scheme fees tax credit: SARS needs it then)');
+  // SARS takes reason 08 only with the credit (4116) beside it, which this file doesn't carry.
+  if (c.type === 'IT3(a)' && c.noTaxReason === '08') out.push('The medical scheme fees tax credit (4116) that made their tax nothing: capture their certificate in e@syFile');
   if (c.taxNumber && taxNumberProblem(c.taxNumber)) out.push(`Their income tax number: ${taxNumberProblem(c.taxNumber)}`);
   if (!/^\d{5}$/.test(c.sic7)) out.push('The SIC7 code');
   if (!phoneOk(easyPhone(c.businessTel))) out.push('A business number to reach them on (the business’s own will do)');

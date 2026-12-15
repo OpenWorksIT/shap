@@ -28,8 +28,20 @@ the reason: a correction, extra days given, leave paid out some other way.
 with nothing owed until the owner gives what was owed then (Employees → their leave: the annual
 leave owed, and the sick and family responsibility days already taken in the cycles running then).
 Counting from their start date with nothing recorded would say they'd never had leave. Until the
-owner saves them from Employees (even with nothing owed), Leave says so above everyone, and on the
-person: their balances, payslips and leave paid out on leaving would be short.
+owner gives them under Employees and ticks that they're what was owed and taken then (even with
+nothing owed; changing one of the figures ticks it), Leave says so above everyone, and on the
+person: their balances, payslips and leave paid out on leaving would be short. Saving the employee
+for anything else doesn't answer it, and a new day for the records to start asks again
+(`employees.leave_opening_given`).
+
+**A year end the records don't reach.** Where someone employed at a year end has their leave
+records start after it (everyone already on payroll, for the year ends before leave came in), the
+records can't say what was owed then: the leave pay owed at that year end is the accountant's
+figure. Shap doesn't book it, the statements' check says so rather than comparing, and the books
+audit leaves it alone. Where the records reach a year end but not the one before (the usual first
+booking), the directors' share of what Leave pay owed held before is taken as their share at the
+year end being booked, and the booking says so for the accountant to check. Where someone's
+opening hasn't been given, the statements' check names them rather than passing a short figure.
 
 **Someone no longer employed** with no leaving day given has their leave stop at the end of their
 last final pay run's month (or where their leave records start): give the leaving day to be exact.

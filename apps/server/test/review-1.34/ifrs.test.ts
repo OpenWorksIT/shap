@@ -34,6 +34,12 @@ describe('the statements, after 1.34’s IFRS review', () => {
     expect(check.detail).toMatch(/1 month of usage up to the year end was invoiced after it or is still drafts \(R\s?200\.00 invoiced, before VAT\)/);
     expect(check.detail).toMatch(/R\s?120\.00 of the supplier’s cost/);
     expect(s.notes.find((n) => n.key === 'policies')!.paragraphs!.join(' ')).toMatch(/recognised in the month they were used, though invoiced once the month is over/);
+    // Voided after the year end: not invoiced at all (1.34's second IFRS review).
+    await env.sql`update documents set status = 'void' where id = ${m!.documentId}`;
+    const v = (await buildStatements(env.sql, fyEnd)).checks.find((c) => /Usage to the year end/.test(c.label))!;
+    expect(v.detail).toMatch(/1 month of usage up to the year end was invoiced after it or is still drafts, with R\s?120\.00 of the supplier’s cost/);
+    expect(v.detail).not.toMatch(/invoiced, before VAT/);
+    await env.sql`update documents set status = 'issued' where id = ${m!.documentId}`;
   });
 
   it('counts a linked Sorted’s long-overdue patients’ accounts and its bad debts, and takes its shortfalls off revenue', async () => {
@@ -57,6 +63,14 @@ describe('the statements, after 1.34’s IFRS review', () => {
     expect(JSON.stringify(note)).toMatch(/Bad debts written off/);
     const rows = note.tables[0]!.rows as { label: string; current: number }[];
     expect(rows.find((r) => r.label === 'Bad debts written off')!.current).toBe(20_000);
+    // The revenue note: the shortfall as less beside the fees, and the rows add up (1.34's second
+    // IFRS review: each row was shown as a positive amount).
+    const revenue = s.notes.find((n) => n.key === 'revenue')!.tables[0]!.rows as { label: string; current: number }[];
+    const shortfall = revenue.find((r) => r.label === 'Medical aid shortfalls accepted (Sorted)')!.current;
+    expect(shortfall).toBe(-30_000);
+    const total = revenue.find((r) => r.label === 'Total')!.current;
+    expect(revenue.filter((r) => r.label !== 'Total').reduce((t, r) => t + r.current, 0)).toBe(total);
+    expect(s.checks.find((c) => /Receivables will be recovered/.test(c.label))!.detail).toMatch(/\(to write off in Sorted\)/);
     await env.sql`delete from sorted_entries where link_id = ${link!.id}`;
     await env.sql`delete from sorted_links where id = ${link!.id}`;
   });

@@ -38,6 +38,7 @@ interface Employee {
   leaveOpeningAnnual: number | string;
   leaveOpeningSick: number | string;
   leaveOpeningFamily: number | string;
+  leaveOpeningGiven?: boolean;
   taxDetails?: Partial<TaxDetails>;
 }
 
@@ -383,7 +384,7 @@ function LineDrawer({ line, period, onClose, onSave, onRemove }: { line: Line; p
         <Field label="Salary this month" hint="The full month’s salary: less only for a part month. Unpaid leave recorded under Leave comes off by itself">{(p) => <MoneyInput {...p} value={salary} onChange={setSalary} />}</Field>
         {Number(line.unpaidLeaveCents) > 0 && (
           <p className="xs muted">
-            Unpaid leave this month: {formatDays(Number(line.unpaidLeaveDays))}, {formatZar(Number(line.unpaidLeaveCents))} off the salary at a day’s pay (BCEA s35: the month’s salary × 3 ÷ 13 ÷ the days they work in a week), from the leave records.
+            Unpaid leave this month: {formatDaysExact(Number(line.unpaidLeaveDays))}, {formatZar(Number(line.unpaidLeaveCents))} off the salary at a day’s pay (BCEA s35: the month’s salary × 3 ÷ 13 ÷ the days they work in a week), from the leave records.
           </p>
         )}
         <Field label="Overtime (optional)" hint="Taxed with the salary, as SARS’s tables do">{(p) => <MoneyInput {...p} value={overtime} onChange={setOvertime} />}</Field>
@@ -473,6 +474,8 @@ function EmployeeDrawer({ employee: e, onClose, onSaved }: { employee: Employee 
     leaveOpeningAnnual: e ? Number(e.leaveOpeningAnnual) : 0,
     leaveOpeningSick: e ? Number(e.leaveOpeningSick) : 0,
     leaveOpeningFamily: e ? Number(e.leaveOpeningFamily) : 0,
+    // A new employee's openings are typed in with them; someone already on file says so.
+    leaveOpeningGiven: e ? Boolean(e.leaveOpeningGiven) : true,
   });
   const td = e?.taxDetails ?? {};
   const [t, setT] = useState<TaxDetails>({
@@ -565,21 +568,30 @@ function EmployeeDrawer({ employee: e, onClose, onSaved }: { employee: Employee 
             {(p) => <input {...p} className="input" type="number" min={0} max={30} step={0.5} value={f.familyLeaveDays} onChange={(x) => set('familyLeaveDays', Number(x.target.value))} />}
           </Field>
           <Field label="Leave records start (if after they started)" hint="When you start keeping their leave in Shap">
-            {(p) => <input {...p} className="input" type="date" value={f.leaveFrom} onChange={(x) => set('leaveFrom', x.target.value)} />}
+            {(p) => <input {...p} className="input" type="date" value={f.leaveFrom} onChange={(x) => setF((v) => ({ ...v, leaveFrom: x.target.value, leaveOpeningGiven: e ? false : v.leaveOpeningGiven }))} />}
           </Field>
         </div>
         {f.leaveFrom && f.leaveFrom > f.startDate && (
           <div className="form-grid">
             <Field label={`Annual leave owed on ${formatDate(f.leaveFrom)} (days)`}>
-              {(p) => <input {...p} className="input" type="number" step={0.5} value={f.leaveOpeningAnnual} onChange={(x) => set('leaveOpeningAnnual', Number(x.target.value))} />}
+              {(p) => <input {...p} className="input" type="number" step={0.5} value={f.leaveOpeningAnnual} onChange={(x) => setF((v) => ({ ...v, leaveOpeningAnnual: Number(x.target.value), leaveOpeningGiven: true }))} />}
             </Field>
             <Field label="Paid sick days already taken in that sick leave cycle" hint="Their 36-month cycle from the day they started">
-              {(p) => <input {...p} className="input" type="number" min={0} step={0.5} value={f.leaveOpeningSick} onChange={(x) => set('leaveOpeningSick', Number(x.target.value))} />}
+              {(p) => <input {...p} className="input" type="number" min={0} step={0.5} value={f.leaveOpeningSick} onChange={(x) => setF((v) => ({ ...v, leaveOpeningSick: Number(x.target.value), leaveOpeningGiven: true }))} />}
             </Field>
             <Field label="Family responsibility days already taken that year" hint="Their leave year runs from the day they started">
-              {(p) => <input {...p} className="input" type="number" min={0} step={0.5} value={f.leaveOpeningFamily} onChange={(x) => set('leaveOpeningFamily', Number(x.target.value))} />}
+              {(p) => <input {...p} className="input" type="number" min={0} step={0.5} value={f.leaveOpeningFamily} onChange={(x) => setF((v) => ({ ...v, leaveOpeningFamily: Number(x.target.value), leaveOpeningGiven: true }))} />}
             </Field>
           </div>
+        )}
+        {f.leaveFrom && f.leaveFrom > f.startDate && (
+          <label className="check">
+            <input type="checkbox" checked={Boolean(f.leaveOpeningGiven)} onChange={(x) => set('leaveOpeningGiven', x.target.checked)} />
+            <span>
+              These are what they were owed and had taken on {formatDate(f.leaveFrom, 'long')}
+              <div className="xs muted">Tick it, even if it was nothing: until then, Leave keeps asking, and their balances, payslips and leave paid out on leaving may be short.</div>
+            </span>
+          </label>
         )}
         <Field label="Their bank details (optional)">{(p) => <textarea {...p} className="textarea" rows={2} value={f.bankDetails} onChange={(x) => set('bankDetails', x.target.value)} />}</Field>
         <details className="stack">
@@ -1030,6 +1042,8 @@ function Emp501() {
   const { can } = useAuthed();
   const [details, setDetails] = useState(false);
   const fileProblems = data ? data.easyfile.employer.length + data.easyfile.employees.reduce((t, x) => t + x.problems.length, 0) : 0;
+  // Every certificate left out (the medical credit): there is no file to make.
+  const allLeftOut = Boolean(data && data.easyfile.employees.length > 0 && data.easyfile.employees.every((x) => x.leftOut));
   return (
     <section className="panel stack">
       <div className="panel-head stack" style={{ gap: 4 }}>
@@ -1139,7 +1153,7 @@ function Emp501() {
             <div className="stack" style={{ gap: 6 }}>
               <strong className="small">The e@syFile import file</strong>
               <p className="xs muted">
-                Instead of typing each certificate into e@syFile Employer, import this file there: it holds the certificates with SARS’s codes and the details SARS asks for. e@syFile checks its layout as it imports, not whether the figures are right:
+                Instead of typing each certificate into e@syFile Employer, import this file there: it holds the certificates Shap can make whole, with SARS’s codes and the details SARS asks for (any left out are said beside the person: capture those in e@syFile). e@syFile checks its layout as it imports, not whether the figures are right:
                 you check the certificates and submit the EMP501 there. Each certificate keeps its number if you make the file again.
               </p>
               {data.easyfile.employer.length > 0 && (
@@ -1153,14 +1167,15 @@ function Emp501() {
                     Your details for SARS
                   </button>
                 )}
-                {can('payroll.run') && data.employees.length > 0 && fileProblems === 0 && (
+                {can('payroll.run') && data.employees.length > 0 && fileProblems === 0 && !allLeftOut && (
                   <FileButton className="btn" path={`/api/payroll/emp501/easyfile?year=${year}&kind=${kind}`} title={`e@syFile ${kind} ${year}`}>
                     <Icon name="share" size={16} />
                     The e@syFile file
                   </FileButton>
                 )}
               </div>
-              {data.employees.length > 0 && fileProblems > 0 && <p className="xs muted">The file can be made once the details above are filled in.</p>}
+              {data.employees.length > 0 && fileProblems > 0 && !allLeftOut && <p className="xs muted">The file can be made once the details above are filled in.</p>}
+              {allLeftOut && <p className="xs muted">Every certificate is left out of the file (the medical scheme fees tax credit): capture them in e@syFile.</p>}
             </div>
             <FileButton className="btn" path={`/api/payroll/emp501?year=${year}&kind=${kind}&format=csv`} title={`EMP501 ${kind} ${year}`}>
               <Icon name="share" size={16} />

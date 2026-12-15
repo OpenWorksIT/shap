@@ -19,7 +19,7 @@ a name for it, and
 - **a fixed line each month**, if the business charges one for running the service (before VAT);
 - whether each month's invoice is **issued and emailed** to the client, or **left as a draft** to
   look at first. Issued and emailed, it goes out as soon as the month comes in, on the service's
-  counts and with VAT at the standard rate, without anyone checking it first: the screen says so,
+  counts (with VAT at the standard rate, for a business registered for it), without anyone checking it first: the screen says so,
   and that what it says is the owner's to answer for (terms 3.1 and 3.3). A client abroad, or any
   other VAT treatment, is for leaving the invoices as drafts.
 
@@ -87,8 +87,9 @@ supplier's service makes the business its principal or its agent is the accounta
 ## Prices
 
 **Add a price**: the kind (as the service sends it), what the invoice calls it, the day it starts,
-the price to the client before VAT, and, only for the check, what the supplier charges for each and
-what the supplier's invoice calls it. The same kind and day again changes that price. Invoices
+the price to the client before VAT, and, for the check and for the supplier's cost of usage up to a
+year end (the statements' accrual item), what the supplier charges for each and what the supplier's
+invoice calls it. The same kind and day again changes that price. Invoices
 already made don't change. At most 500 prices are kept (take away old ones first).
 
 ## Checking the supplier's invoice

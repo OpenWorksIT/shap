@@ -179,8 +179,9 @@ export async function applyPocketShare(tx: Db, share: PocketShare & { fileHash: 
         else out[k] = v;
       }
       // A Pocket that keeps no leave records sends none: its employees' leave starts on the share's
-      // day with nothing said owed, rather than counting every day since they started as owed. And
-      // their opening balances are the phone's to give, not the practice's to be asked for.
+      // day with nothing said owed, rather than counting every day since they started as owed, and
+      // the practice isn't asked for their openings. A Pocket that keeps them says whether each was
+      // given, as it is: Leave in the copy says the owner gives them in Shap Pocket and shares again.
       if (t.table === 'employees') {
         if (!('leave_from' in row)) out.leave_from = row.start_date && String(row.start_date) > share.stamp.through ? row.start_date : share.stamp.through;
         if (!('leave_opening_given' in row)) out.leave_opening_given = true;

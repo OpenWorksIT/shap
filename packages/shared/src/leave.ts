@@ -236,7 +236,6 @@ export function leaveBalances(e: LeaveEmployee, records: readonly LeaveRecord[],
   };
 }
 
-/** Days rounded to the half day for showing (leave is taken in whole or half days). */
 /** Days beside an amount worked out from them: to the hundredth, as the amount is ("20.79 days"; "21 days" when it's whole). */
 export function formatDaysExact(days: number): string {
   const d = Math.round(days * 100) / 100;
@@ -244,6 +243,7 @@ export function formatDaysExact(days: number): string {
   return `${d.toFixed(2)} days`;
 }
 
+/** Days rounded to the half day for showing (leave is taken in whole or half days). */
 export function formatDays(days: number): string {
   const d = Math.round(days * 2) / 2;
   const s = Number.isInteger(d) ? String(d) : d.toFixed(1);

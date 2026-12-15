@@ -73,6 +73,8 @@ describe('the e@syFile file, made', () => {
     expect(initialsOf('Thandi Grace-Naledi')).toBe('TGN');
     // A to Z only (SARS refuses accented letters in 3050): 1.34's SARS review.
     expect(initialsOf('Élise Anné')).toBe('EA');
+    // Letters that don't come apart into a letter and a mark, written plainly (not the next letter).
+    expect(initialsOf('Øystein Ærin Ðorđe Þóra')).toBe('OADT');
     expect(certificateNumber('7230767891', 2027, '08', 42)).toBe('723076789120270800000000000042');
     expect(certificateNumber('7230767891', 2027, '08', 42)).toHaveLength(30);
   });
@@ -129,9 +131,11 @@ describe('the e@syFile file, made', () => {
     expect(value(it3, 3605)).toBeUndefined();
   });
 
-  it('gives an IT3(a) with no tax because of the medical credit reason 08, with the tax number SARS then needs', () => {
+  it('refuses reason 08 (no tax because of the medical credit) without the credit SARS needs beside it, and the tax number', () => {
     const it3a = certificate({ type: 'IT3(a)', payeCents: 0, noTaxReason: '08', taxNumber: undefined });
     expect(certificateProblems(it3a)).toContain('Their income tax number (no tax because of the medical scheme fees tax credit: SARS needs it then)');
+    // (1.34's second SARS review: SARS takes 08 only with 4116, which the file doesn't carry.)
+    expect(certificateProblems({ ...it3a, taxNumber: '0001339050' })).toContain('The medical scheme fees tax credit (4116) that made their tax nothing: capture their certificate in e@syFile');
     const rows = easyfileText(employer(), [{ ...it3a, taxNumber: '0001339050' }]).trimEnd().split('\r\n');
     expect(value(rows[1]!, 4150)).toBe('08');
     expect(value(easyfileText(employer(), [certificate({ type: 'IT3(a)', payeCents: 0 })]).split('\r\n')[1]!, 4150)).toBe('02');
@@ -215,8 +219,8 @@ describe('the e@syFile file, from the payroll', () => {
     }
     const e = await me.get('/api/payroll/emp501?year=2027&kind=interim');
     expect(e.easyfile.employer).toEqual(expect.arrayContaining(['The contact person’s first name and surname', 'The business’s SIC7 code (five digits, from SARS’s list)']));
-    // The phone and e-mail come from Settings when they aren't given for SARS.
-    expect(e.easyfile.employer.join(' ')).not.toMatch(/phone|e-mail/);
+    // The phone and email come from Settings when they aren't given for SARS.
+    expect(e.easyfile.employer.join(' ')).not.toMatch(/phone|email/i);
     const t = e.easyfile.employees.find((x: { id: string }) => x.id === thandi.id);
     expect(t.problems).toEqual(expect.arrayContaining(['Their surname', 'Their home street (or farm name)', 'How they’re paid (the account type, or not into a bank account)']));
     // The employer's SIC7 code and address are said once, with the employer's details, not for each employee.
@@ -310,18 +314,32 @@ describe('the e@syFile file, from the payroll', () => {
     expect(log.items[0]).toMatchObject({ action: 'export', entity: 'easyfile', details: { taxYear: 2027, kind: 'interim', certificates: 2, test: true } });
   });
 
-  it('leaves out the certificate of someone with the medical scheme fees tax credit, and says why', async () => {
-    const before = (await me.get('/api/payroll/emp501?year=2027&kind=interim')).easyfile.employees.find((x: { id: string }) => x.id === thandi.id);
-    expect(before.leftOut ?? null).toBeNull();
-    await env.sql`update employees set medical_members = 2 where id = ${String(thandi.id)}`;
-    const e = await me.get('/api/payroll/emp501?year=2027&kind=interim');
-    expect(e.easyfile.employees.find((x: { id: string }) => x.id === thandi.id).leftOut).toMatch(/codes 4005 and 4116\). Capture their certificate in e@syFile/);
+  it('leaves out the certificate of someone whose PAYE had the medical scheme fees tax credit taken off, whatever their medical aid is now, with the credit', async () => {
+    const id = String(thandi.id);
+    const leftOut = async () => (await me.get('/api/payroll/emp501?year=2027&kind=interim')).easyfile.employees.find((x: { id: string }) => x.id === id).leftOut ?? null;
+    expect(await leftOut()).toBeNull();
+    // On medical aid today, but no credit taken off in the period: not left out (the credit decides).
+    await env.sql`update employees set medical_members = 2 where id = ${id}`;
+    expect(await leftOut()).toBeNull();
+    await env.sql`update employees set medical_members = 0 where id = ${id}`;
+    // March's PAYE had the credit off, though they've left the medical aid since (1.34's second SARS review).
+    const march = env.sql`select id from pay_runs where period = '2026-03'`;
+    await env.sql`update pay_lines set medical_credit_cents = 37_600 where employee_id = ${id} and run_id in (${march})`;
+    expect(await leftOut()).toMatch(/codes 4005, 4116 and 4497\). Capture their certificate in e@syFile, with the contributions, after importing the rest\. The credit Shap took off their PAYE in the period \(4116\): R\s?376\.00\./);
+    const csv = (await me.call({ method: 'GET', url: '/api/payroll/emp501?year=2027&kind=interim&format=csv' })).body;
+    expect(csv).toContain('4116 Medical scheme fees tax credit taken off PAYE');
+    expect(csv.split('\n').find((l) => l.includes('Thandi Mokoena'))).toContain('376.00');
     const res = await me.call({ method: 'GET', url: '/api/payroll/emp501/easyfile?year=2027&kind=annual' });
     expect(res.statusCode).toBe(200);
     const text = res.rawPayload.toString('latin1');
     expect(text).not.toContain('"Mokoena"');
     expect(text).toContain('"Dlamini"');
-    await env.sql`update employees set medical_members = 0 where id = ${String(thandi.id)}`;
+    // A line from before Shap kept the credit: worked out again from it (the PAYE without the
+    // credit, less what it had).
+    await env.sql`update pay_lines set medical_credit_cents = null, paye_cents = paye_cents - 25_400 where employee_id = ${id} and run_id in (${march})`;
+    expect(await leftOut()).toMatch(/\(4116\): R\s?254\.00\./);
+    await env.sql`update pay_lines set medical_credit_cents = 0, paye_cents = paye_cents + 25_400 where employee_id = ${id} and run_id in (${march})`;
+    expect(await leftOut()).toBeNull();
   });
 
   it('is made only by someone who may run the payroll', async () => {

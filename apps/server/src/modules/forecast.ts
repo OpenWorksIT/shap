@@ -131,6 +131,19 @@ export async function cashForecast(db: Db, now = today(), opts: { people?: boole
     byDay.set(day, (byDay.get(day) ?? 0) + Number(i.owing));
   }
   for (const [day, cents] of byDay) add(day, day === now ? 'Patients’ accounts from Sorted, owing from more than 30 days ago' : 'Patients’ accounts from Sorted, 30 days after their invoices', cents, 'invoice');
+  // What's left of what was owed when the link started (its opening balance, not invoice by
+  // invoice): less what came in since for invoices from before it. Owing from then, so now.
+  const [rest] = await db<{ t: string; d: string | null }[]>`
+    select (coalesce((select sum(total_cents) from sorted_entries where kind = 'opening' and not held), 0)
+      - coalesce((select sum(x.total_cents) from sorted_entries x where x.kind in ('credit_note', 'payment', 'write_off') and not x.held
+          and not exists (select 1 from sorted_entries i where i.kind = 'invoice' and i.key = x.invoice)), 0))::bigint::text as t,
+      (select min(date) from sorted_entries where kind = 'opening')::text as d`;
+  if (Number(rest!.t) > 0) {
+    if (rest!.d && addDays(rest!.d, 30) < addDays(now, -LONG_OVERDUE_DAYS)) {
+      longOverdue.count++;
+      longOverdue.cents += Number(rest!.t);
+    } else add(now, 'Patients’ accounts from Sorted from before the link (what’s left of what was owed when it started)', Number(rest!.t), 'invoice');
+  }
 
   // Money out: supplier bills, on their due dates.
   if (on('bills'))

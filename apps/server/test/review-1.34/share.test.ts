@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { makeShare, practiceAndPhone } from '../accountant/phone.js';
 import { setup, type TestEnv } from '../helpers.js';
 
-const decided = JSON.parse(readFileSync(new URL('../fixtures/pocket-share-columns.json', import.meta.url), 'utf8')).tables as Record<string, string[]>;
+const decided = JSON.parse(readFileSync(new URL('../fixtures/pocket-share-columns.json', import.meta.url), 'utf8')).tables as Record<string, { goes: string[]; leftOut: string[] }>;
 
 describe('every column of a table a share carries', () => {
   let env: TestEnv;
@@ -23,11 +23,22 @@ describe('every column of a table a share carries', () => {
     for (const t of SHARE_TABLES) {
       const cols = await env.sql<{ c: string }[]>`
         select column_name as c from information_schema.columns where table_schema = 'public' and table_name = ${t.table} order by ordinal_position`;
-      for (const { c } of cols) if (!(decided[t.table] ?? []).includes(c)) undecided.push(`${t.table}.${c}`);
+      const d = decided[t.table] ?? { goes: [], leftOut: [] };
+      for (const { c } of cols) if (![...d.goes, ...d.leftOut].includes(c)) undecided.push(`${t.table}.${c}`);
     }
     // Decide whether it goes with a share (SHARE_TABLES' leaveOut, and SHARE_WHAT_GOES), then add it
-    // to test/fixtures/pocket-share-columns.json.
+    // to test/fixtures/pocket-share-columns.json, under goes or leftOut.
     expect(undecided).toEqual([]);
+  });
+
+  it('is left out as it was decided: the fixture’s left-out columns are SHARE_TABLES’ leaveOut, and none of them goes', () => {
+    // (1.34's second security review: a column only listed counted as decided either way.)
+    for (const t of SHARE_TABLES) {
+      const d = decided[t.table] ?? { goes: [], leftOut: [] };
+      expect([...(t.leaveOut ?? [])].sort(), t.table).toEqual([...d.leftOut].sort());
+      expect(d.goes.filter((c) => d.leftOut.includes(c)), t.table).toEqual([]);
+    }
+    expect(Object.keys(decided).sort()).toEqual(SHARE_TABLES.map((t) => t.table).sort());
   });
 
   it('leaves out employees’ details for SARS and the business’s contact for SARS', () => {

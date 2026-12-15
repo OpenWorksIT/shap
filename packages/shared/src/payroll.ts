@@ -73,6 +73,8 @@ export interface PayResult {
   uifEmployerCents: number;
   sdlCents: number;
   netCents: number;
+  /** The medical scheme fees tax credit PAYE took off (no more than the tax): SARS's code 4116 on the certificate. */
+  medicalCreditCents: number;
 }
 
 /** One employee's month. */
@@ -91,10 +93,11 @@ export function payLine(p: PayInput): PayResult {
   // An annual payment: the tax it adds to the year, on top of the year's earlier ones.
   const onceOff = extra ? individualTax(annual + before + extra, yearEnd, age) - individualTax(annual + before, yearEnd, age) : 0;
   const paye = Math.max(0, Math.round(regular + onceOff - medicalCredit(p.medicalMembers ?? 0, yearEnd)));
+  const credited = Math.max(0, Math.round(regular + onceOff)) - paye;
   const uifBase = Math.min(gross - commission, UIF_CEILING_CENTS);
   const uifEach = p.uif === false ? 0 : Math.round(uifBase * UIF_RATE);
   const sdl = p.sdl ? Math.round(gross * SDL_RATE) : 0;
-  return { grossCents: gross, payeCents: paye, uifEmployeeCents: uifEach, uifEmployerCents: uifEach, sdlCents: sdl, netCents: gross - paye - uifEach };
+  return { grossCents: gross, payeCents: paye, uifEmployeeCents: uifEach, uifEmployerCents: uifEach, sdlCents: sdl, netCents: gross - paye - uifEach, medicalCreditCents: Math.max(0, credited) };
 }
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);

@@ -240,11 +240,14 @@ export async function auditBooks(db: Db, on = today(), o: { people?: boolean } =
   if (!leaveYears.some((y) => y.fyEnd === lastEnded.end) && !(lock && lock >= lastEnded.end)) {
     // Not booked for the last year end: what the leave records say is owed then against what Leave
     // pay owed holds (an earlier year's figure still there after the leave was paid out, say).
+    // Records that start after it for someone employed then can't say what was owed: the
+    // accountant's figure, not compared (and Shap won't book it).
     const owedThen = await leaveOwedAt(db, lastEnded.end);
     const [b] = await db<{ t: string }[]>`select coalesce(-sum(l.amount_cents), 0)::bigint as t from ledger l join accounts a on a.id = l.account_id where a.system_key = 'leave_payable' and l.date <= ${lastEnded.end}::date`;
-    if (owedThen.cents !== n(b!.t))
+    if (owedThen.uncovered.length) ok(`Leave pay owed at ${formatDate(lastEnded.end)} is the accountant’s figure: Shap’s leave records for ${few(owedThen.uncovered, 3)} start after it`);
+    else if (owedThen.cents !== n(b!.t))
       warn(
-        `annual leave pay owed at ${formatDate(lastEnded.end)} comes to ${rand(owedThen.cents)} by the leave records, and Leave pay owed in the books holds ${rand(n(b!.t))} then: the owner books that year end (Payroll → Leave)`,
+        `annual leave pay owed at ${formatDate(lastEnded.end)} comes to ${rand(owedThen.cents)} by the leave records, and Leave pay owed in the books holds ${rand(n(b!.t))} then: check the leave records are complete, then the owner books that year end (Payroll → Leave)`,
       );
   }
   if (leaveYears.length && !stale.length && !offBooks.length) ok(`Leave pay owed agrees with the leave records at each year end it was booked for (${leaveYears.length})`);
@@ -268,11 +271,13 @@ export async function auditBooks(db: Db, on = today(), o: { people?: boolean } =
     if (n(waiting!.n) > 0) warn(`${n(waiting!.n)} of Sorted’s records are dated in a closed period and wait out of the books until it’s reopened (Accounts → From Sorted)`);
     // Registered for VAT, with Sorted's invoices that carry none: they're in no field of the VAT201.
     if (settings.vatRegistered) {
-      const [noVat] = await db<{ n: number; t: string }[]>`
-        select count(*)::int as n, coalesce(sum(total_cents), 0)::bigint as t from sorted_entries where kind = 'invoice' and vat_rate_bp = 0 and not held and date >= ${addDays(today(), -365)}::date`;
-      if (n(noVat!.n) > 0)
+      // In the year to the audit's day.
+      const since = addDays(on, -365);
+      const noVat = await db<{ key: string; t: string }[]>`
+        select key, total_cents::text as t from sorted_entries where kind = 'invoice' and vat_rate_bp = 0 and not held and date between ${since}::date and ${on}::date order by date, key`;
+      if (noVat.length)
         warn(
-          `${n(noVat!.n)} of Sorted’s invoices in the last year (${rand(n(noVat!.t))}) carry no VAT though this business is registered for it: they’re in no field of the VAT201. Whether they should carry VAT, and how to put it right, is for you and your accountant`,
+          `${noVat.length} of Sorted’s invoices in the year to ${formatDate(on)} (${rand(noVat.reduce((t, x) => t + n(x.t), 0))}: ${few(noVat.map((x) => x.key), 3)}) carry no VAT though this business is registered for it: they’re in no field of the VAT201. Whether they should carry VAT, and how to put it right, is for you and your accountant`,
         );
     }
   }

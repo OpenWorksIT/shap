@@ -1,652 +1,803 @@
 {
- "about": "Every column of every table a Shap Pocket share carries, as decided: each goes with a share or is left out (SHARE_TABLES' leaveOut, packages/shared/src/pocket-share.ts, said in SHARE_WHAT_GOES). A new column fails test/review-1.34/share.test.ts until someone decides and adds it here.",
+ "about": "Every column of every table a Shap Pocket share carries, and which way it was decided: it goes with a share, or it's left out (leftOut is SHARE_TABLES' leaveOut, packages/shared/src/pocket-share.ts, said in SHARE_WHAT_GOES). A new column, in Shap or in Shap Pocket, fails test/review-1.34/share.test.ts (Shap) or test/share-columns.test.ts (Pocket) until someone decides and adds it here. Shap and Pocket keep the same file.",
  "tables": {
-  "accounts": [
-   "id",
-   "code",
-   "name",
-   "type",
-   "system_key",
-   "active",
-   "created_at",
-   "statement_line"
-  ],
-  "payment_sources": [
-   "id",
-   "name",
-   "kind",
-   "account_id",
-   "active",
-   "sort",
-   "statements_required",
-   "statements_from",
-   "role",
-   "till"
-  ],
-  "cost_categories": [
-   "id",
-   "name",
-   "kind",
-   "account_id",
-   "active",
-   "sort"
-  ],
-  "brands": [
-   "id",
-   "name",
-   "legal_line",
-   "email",
-   "phone",
-   "website",
-   "address",
-   "bank_details",
-   "logo_id",
-   "accent",
-   "active",
-   "sort",
-   "created_at",
-   "logo_layout"
-  ],
-  "clients": [
-   "id",
-   "code",
-   "name",
-   "contact_person",
-   "email",
-   "phone",
-   "address",
-   "vat_number",
-   "notes",
-   "active",
-   "created_at",
-   "brand_id"
-  ],
-  "work_types": [
-   "id",
-   "name",
-   "active",
-   "sort"
-  ],
-  "workers": [
-   "id",
-   "name",
-   "kind",
-   "day_rate_cents",
-   "allowance_cents",
-   "phone",
-   "notes",
-   "active",
-   "created_at"
-  ],
-  "projects": [
-   "id",
-   "number",
-   "name",
-   "client_id",
-   "status",
-   "site_address",
-   "start_date",
-   "end_date",
-   "est_labour_cents",
-   "est_materials_cents",
-   "est_demo_cents",
-   "notes",
-   "created_at",
-   "brand_id",
-   "hourly_rate_cents",
-   "closed_on"
-  ],
-  "planned_items": [
-   "id",
-   "project_id",
-   "description",
-   "qty",
-   "unit",
-   "unit_cost_cents",
-   "supplier",
-   "category",
-   "note",
-   "sort",
-   "created_at"
-  ],
-  "items": [
-   "id",
-   "description",
-   "category",
-   "unit",
-   "unit_price_cents",
-   "active",
-   "created_at",
-   "sku",
-   "vat_code",
-   "price_includes_vat",
-   "stocked",
-   "qty_on_hand",
-   "stock_value_cents",
-   "last_cost_cents",
-   "reorder_level",
-   "stocked_since",
-   "updated_at"
-  ],
-  "journals": [
-   "id",
-   "date",
-   "description",
-   "reference",
-   "kind",
-   "created_by",
-   "created_at",
-   "source_id",
-   "ledger_import_id"
-  ],
-  "journal_lines": [
-   "id",
-   "journal_id",
-   "account_id",
-   "debit_cents",
-   "credit_cents",
-   "memo"
-  ],
-  "documents": [
-   "id",
-   "kind",
-   "number",
-   "status",
-   "project_id",
-   "client_id",
-   "issue_date",
-   "due_date",
-   "title",
-   "notes",
-   "terms",
-   "vat_rate_bp",
-   "subtotal_cents",
-   "vat_cents",
-   "total_cents",
-   "source_quote_id",
-   "void_reason",
-   "sent_at",
-   "created_by",
-   "created_at",
-   "updated_at",
-   "brand_id",
-   "deposit_bp",
-   "deposit_cents",
-   "deposit_show_balance",
-   "written_off_on",
-   "written_off_cents",
-   "written_off_reason",
-   "monthly_id",
-   "monthly_period",
-   "pay_link",
-   "proforma",
-   "credited_invoice_id",
-   "credit_reason",
-   "credit_receipt_id",
-   "reminded_at",
-   "reminders",
-   "written_off_vat_relief",
-   "prices_include_vat",
-   "sale_number",
-   "customer_name",
-   "invoiced_at",
-   "issued_at",
-   "sale_receipt_id",
-   "counter",
-   "legacy_sale"
-  ],
-  "document_lines": [
-   "id",
-   "document_id",
-   "sort",
-   "category",
-   "description",
-   "qty",
-   "unit",
-   "unit_price_cents",
-   "line_total_cents",
-   "vat_code",
-   "item_id",
-   "credited_line_id",
-   "restock"
-  ],
-  "receipts": [
-   "id",
-   "invoice_id",
-   "date",
-   "amount_cents",
-   "source_id",
-   "method",
-   "reference",
-   "note",
-   "created_by",
-   "created_at"
-  ],
-  "refunds": [
-   "id",
-   "credit_note_id",
-   "date",
-   "amount_cents",
-   "source_id",
-   "method",
-   "reference",
-   "created_by",
-   "created_at"
-  ],
-  "costs": [
-   "id",
-   "date",
-   "description",
-   "amount_cents",
-   "vat_cents",
-   "supplier",
-   "category_id",
-   "source_id",
-   "project_id",
-   "planned_item_id",
-   "receipt_id",
-   "note",
-   "created_by",
-   "created_at",
-   "no_job",
-   "bill_number",
-   "due_date",
-   "vat_code"
-  ],
-  "bill_payments": [
-   "id",
-   "cost_id",
-   "date",
-   "amount_cents",
-   "source_id",
-   "note",
-   "created_at",
-   "credit_cost_id"
-  ],
-  "assets": [
-   "id",
-   "name",
-   "category",
-   "purchase_date",
-   "cost_cents",
-   "cost_id",
-   "source_id",
-   "life_months",
-   "residual_cents",
-   "disposed_on",
-   "disposal_proceeds_cents",
-   "disposal_source_id",
-   "notes",
-   "created_at",
-   "vat_cents",
-   "disposal_vat_cents",
-   "input_vat_denied"
-  ],
-  "stock_purchase_lines": [
-   "id",
-   "cost_id",
-   "item_id",
-   "qty_invoiced",
-   "qty_received",
-   "unit_cost_cents",
-   "line_cents",
-   "vat_code",
-   "sort"
-  ],
-  "stock_takes": [
-   "id",
-   "date",
-   "note",
-   "created_by",
-   "created_at"
-  ],
-  "stock_take_lines": [
-   "id",
-   "stock_take_id",
-   "item_id",
-   "system_qty",
-   "counted_qty",
-   "reason"
-  ],
-  "stock_claims": [
-   "id",
-   "date",
-   "kind",
-   "supplier",
-   "item_id",
-   "cost_id",
-   "qty",
-   "value_cents",
-   "reason",
-   "created_by",
-   "created_at"
-  ],
-  "stock_claim_settlements": [
-   "id",
-   "claim_id",
-   "date",
-   "kind",
-   "amount_cents",
-   "cost_id",
-   "reason",
-   "created_by",
-   "created_at"
-  ],
-  "stock_moves": [
-   "id",
-   "seq",
-   "item_id",
-   "date",
-   "kind",
-   "qty",
-   "value_cents",
-   "contra",
-   "document_id",
-   "document_line_id",
-   "cost_id",
-   "purchase_line_id",
-   "stock_take_id",
-   "claim_id",
-   "reverses_id",
-   "reason",
-   "qty_after",
-   "value_after_cents",
-   "created_by",
-   "created_at"
-  ],
-  "labour_entries": [
-   "id",
-   "date",
-   "worker_id",
-   "project_id",
-   "work_type_id",
-   "days",
-   "wage_cents",
-   "allowance_cents",
-   "note",
-   "created_by",
-   "created_at"
-  ],
-  "wage_payments": [
-   "id",
-   "date",
-   "worker_id",
-   "amount_cents",
-   "source_id",
-   "note",
-   "created_by",
-   "created_at"
-  ],
-  "worker_savings": [
-   "id",
-   "date",
-   "worker_id",
-   "amount_cents",
-   "note",
-   "created_at"
-  ],
-  "employees": [
-   "id",
-   "name",
-   "id_number",
-   "tax_number",
-   "is_director",
-   "salary_cents",
-   "age_band",
-   "medical_members",
-   "uif",
-   "start_date",
-   "end_date",
-   "bank_details",
-   "active",
-   "created_at",
-   "leave_days_per_week",
-   "annual_leave_days",
-   "family_leave_days",
-   "leave_from",
-   "leave_opening_annual",
-   "leave_opening_sick",
-   "leave_opening_family",
-   "tax_details",
-   "leave_opening_given"
-  ],
-  "pay_runs": [
-   "id",
-   "period",
-   "pay_date",
-   "source_id",
-   "status",
-   "journal_id",
-   "created_by",
-   "created_at"
-  ],
-  "pay_lines": [
-   "id",
-   "run_id",
-   "employee_id",
-   "is_director",
-   "salary_cents",
-   "extra_cents",
-   "gross_cents",
-   "paye_cents",
-   "uif_employee_cents",
-   "uif_employer_cents",
-   "sdl_cents",
-   "net_cents",
-   "note",
-   "overtime_cents",
-   "commission_cents",
-   "unpaid_leave_days",
-   "unpaid_leave_cents",
-   "leave_paid_out_days",
-   "leave_paid_out_given",
-   "leave_paid_out_cents",
-   "monthly_salary_cents"
-  ],
-  "leave_entries": [
-   "id",
-   "employee_id",
-   "kind",
-   "adjustment",
-   "from_date",
-   "to_date",
-   "days",
-   "paid",
-   "certificate",
-   "reason",
-   "note",
-   "created_by",
-   "created_at"
-  ],
-  "leave_pay_years": [
-   "fy_end",
-   "journal_id",
-   "owed_cents",
-   "people",
-   "created_by",
-   "created_at"
-  ],
-  "dividends": [
-   "id",
-   "declared_on",
-   "paid_on",
-   "shareholder",
-   "gross_cents",
-   "exempt",
-   "dwt_cents",
-   "net_cents",
-   "source_id",
-   "note",
-   "journal_id",
-   "paid_journal_id",
-   "created_by",
-   "created_at",
-   "conduit"
-  ],
-  "sars_payments": [
-   "id",
-   "kind",
-   "period",
-   "date",
-   "amount_cents",
-   "source_id",
-   "reference",
-   "journal_id",
-   "created_by",
-   "created_at"
-  ],
-  "partners": [
-   "id",
-   "name",
-   "share_bp",
-   "capital_account_id",
-   "current_account_id",
-   "active",
-   "created_at"
-  ],
-  "profit_shares": [
-   "fy_end",
-   "journal_id",
-   "profit_cents",
-   "created_by",
-   "created_at",
-   "shares"
-  ],
-  "year_ends": [
-   "fy_end",
-   "note",
-   "created_at"
-  ],
-  "year_end_figures": [
-   "fy_end",
-   "account_id",
-   "amount_cents",
-   "shap_cents"
-  ],
-  "sbc_years": [
-   "fy_end",
-   "sbc",
-   "updated_at",
-   "updated_by"
-  ],
-  "trips": [
-   "id",
-   "date",
-   "from_place",
-   "to_place",
-   "reason",
-   "km",
-   "business",
-   "project_id",
-   "client_id",
-   "created_at"
-  ],
-  "logbook_years": [
-   "year_end",
-   "vehicle",
-   "odometer_start",
-   "odometer_end"
-  ],
-  "time_entries": [
-   "id",
-   "project_id",
-   "started_at",
-   "ended_at",
-   "minutes",
-   "note",
-   "billed_document_id",
-   "created_at",
-   "user_id"
-  ],
-  "balance_checks": [
-   "id",
-   "account_id",
-   "date",
-   "statement_balance_cents",
-   "note",
-   "created_at"
-  ],
-  "statement_details": [
-   "id",
-   "details",
-   "updated_at"
-  ],
-  "settings": [
-   "id",
-   "company_name",
-   "trading_name",
-   "reg_number",
-   "vat_number",
-   "address",
-   "phone",
-   "email",
-   "website",
-   "bank_details",
-   "logo_id",
-   "vat_registered",
-   "vat_rate_bp",
-   "fy_end_month",
-   "invoice_prefix",
-   "invoice_next",
-   "invoice_pad",
-   "quote_prefix",
-   "quote_next",
-   "quote_pad",
-   "payment_days",
-   "quote_valid_days",
-   "invoice_terms",
-   "quote_terms",
-   "markup_bp",
-   "default_receipt_source_id",
-   "default_wage_source_id",
-   "default_cost_source_id",
-   "lock_date",
-   "timezone",
-   "updated_at",
-   "default_brand_id",
-   "business_type",
-   "features",
-   "setup_done",
-   "logo_layout",
-   "accent",
-   "tone",
-   "industry",
-   "usage_consent",
-   "install_id",
-   "sdl",
-   "pay_link",
-   "watermark",
-   "credit_prefix",
-   "credit_next",
-   "credit_pad",
-   "proforma_prefix",
-   "proforma_next",
-   "payshap_id",
-   "vat_category",
-   "turnover_tax",
-   "hourly_rate_cents",
-   "market_consent",
-   "market_notice_seen",
-   "market_sent_month",
-   "approved_pbo",
-   "usage_sent",
-   "usage_sent_at",
-   "terms_version",
-   "terms_accepted_at",
-   "tax_number",
-   "paye_registered",
-   "paye_ref",
-   "uif_registered",
-   "uif_ref",
-   "relock_date",
-   "month_end_mode",
-   "month_end_day",
-   "month_locked_through",
-   "accountant_terms_version",
-   "accountant_terms_accepted_at",
-   "incorporated_on",
-   "coida_registered",
-   "sars_employer"
-  ]
+  "accounts": {
+   "goes": [
+    "id",
+    "code",
+    "name",
+    "type",
+    "system_key",
+    "active",
+    "created_at",
+    "statement_line"
+   ],
+   "leftOut": []
+  },
+  "payment_sources": {
+   "goes": [
+    "id",
+    "name",
+    "kind",
+    "account_id",
+    "active",
+    "sort",
+    "statements_required",
+    "statements_from",
+    "role",
+    "till"
+   ],
+   "leftOut": []
+  },
+  "cost_categories": {
+   "goes": [
+    "id",
+    "name",
+    "kind",
+    "account_id",
+    "active",
+    "sort"
+   ],
+   "leftOut": []
+  },
+  "brands": {
+   "goes": [
+    "id",
+    "name",
+    "legal_line",
+    "website",
+    "accent",
+    "active",
+    "sort",
+    "created_at",
+    "logo_layout"
+   ],
+   "leftOut": [
+    "logo_id",
+    "email",
+    "phone",
+    "address",
+    "bank_details"
+   ]
+  },
+  "clients": {
+   "goes": [
+    "id",
+    "code",
+    "name",
+    "vat_number",
+    "active",
+    "created_at",
+    "brand_id"
+   ],
+   "leftOut": [
+    "contact_person",
+    "email",
+    "phone",
+    "address",
+    "notes"
+   ]
+  },
+  "work_types": {
+   "goes": [
+    "id",
+    "name",
+    "active",
+    "sort"
+   ],
+   "leftOut": []
+  },
+  "workers": {
+   "goes": [
+    "id",
+    "name",
+    "kind",
+    "day_rate_cents",
+    "allowance_cents",
+    "active",
+    "created_at"
+   ],
+   "leftOut": [
+    "phone",
+    "notes"
+   ]
+  },
+  "projects": {
+   "goes": [
+    "id",
+    "number",
+    "name",
+    "client_id",
+    "status",
+    "start_date",
+    "end_date",
+    "est_labour_cents",
+    "est_materials_cents",
+    "est_demo_cents",
+    "created_at",
+    "brand_id",
+    "hourly_rate_cents",
+    "closed_on"
+   ],
+   "leftOut": [
+    "site_address",
+    "notes"
+   ]
+  },
+  "planned_items": {
+   "goes": [
+    "id",
+    "project_id",
+    "description",
+    "qty",
+    "unit",
+    "unit_cost_cents",
+    "supplier",
+    "category",
+    "note",
+    "sort",
+    "created_at"
+   ],
+   "leftOut": []
+  },
+  "items": {
+   "goes": [
+    "id",
+    "description",
+    "category",
+    "unit",
+    "unit_price_cents",
+    "active",
+    "created_at",
+    "sku",
+    "vat_code",
+    "price_includes_vat",
+    "stocked",
+    "qty_on_hand",
+    "stock_value_cents",
+    "last_cost_cents",
+    "reorder_level",
+    "stocked_since",
+    "updated_at"
+   ],
+   "leftOut": []
+  },
+  "journals": {
+   "goes": [
+    "id",
+    "date",
+    "description",
+    "reference",
+    "kind",
+    "created_by",
+    "created_at",
+    "source_id",
+    "ledger_import_id"
+   ],
+   "leftOut": []
+  },
+  "journal_lines": {
+   "goes": [
+    "id",
+    "journal_id",
+    "account_id",
+    "debit_cents",
+    "credit_cents",
+    "memo"
+   ],
+   "leftOut": []
+  },
+  "documents": {
+   "goes": [
+    "id",
+    "kind",
+    "number",
+    "status",
+    "project_id",
+    "client_id",
+    "issue_date",
+    "due_date",
+    "title",
+    "notes",
+    "terms",
+    "vat_rate_bp",
+    "subtotal_cents",
+    "vat_cents",
+    "total_cents",
+    "source_quote_id",
+    "void_reason",
+    "sent_at",
+    "created_by",
+    "created_at",
+    "updated_at",
+    "brand_id",
+    "deposit_bp",
+    "deposit_cents",
+    "deposit_show_balance",
+    "written_off_on",
+    "written_off_cents",
+    "written_off_reason",
+    "proforma",
+    "credited_invoice_id",
+    "credit_reason",
+    "credit_receipt_id",
+    "written_off_vat_relief",
+    "prices_include_vat",
+    "sale_number",
+    "customer_name",
+    "invoiced_at",
+    "issued_at",
+    "sale_receipt_id",
+    "counter",
+    "legacy_sale"
+   ],
+   "leftOut": [
+    "pay_link",
+    "monthly_id",
+    "monthly_period",
+    "reminded_at",
+    "reminders"
+   ]
+  },
+  "document_lines": {
+   "goes": [
+    "id",
+    "document_id",
+    "sort",
+    "category",
+    "description",
+    "qty",
+    "unit",
+    "unit_price_cents",
+    "line_total_cents",
+    "vat_code",
+    "item_id",
+    "credited_line_id",
+    "restock"
+   ],
+   "leftOut": []
+  },
+  "receipts": {
+   "goes": [
+    "id",
+    "invoice_id",
+    "date",
+    "amount_cents",
+    "source_id",
+    "method",
+    "reference",
+    "note",
+    "created_by",
+    "created_at"
+   ],
+   "leftOut": []
+  },
+  "refunds": {
+   "goes": [
+    "id",
+    "credit_note_id",
+    "date",
+    "amount_cents",
+    "source_id",
+    "method",
+    "reference",
+    "created_by",
+    "created_at"
+   ],
+   "leftOut": []
+  },
+  "costs": {
+   "goes": [
+    "id",
+    "date",
+    "description",
+    "amount_cents",
+    "vat_cents",
+    "supplier",
+    "category_id",
+    "source_id",
+    "project_id",
+    "planned_item_id",
+    "note",
+    "created_by",
+    "created_at",
+    "no_job",
+    "bill_number",
+    "due_date",
+    "vat_code"
+   ],
+   "leftOut": [
+    "receipt_id"
+   ]
+  },
+  "bill_payments": {
+   "goes": [
+    "id",
+    "cost_id",
+    "date",
+    "amount_cents",
+    "source_id",
+    "note",
+    "created_at",
+    "credit_cost_id"
+   ],
+   "leftOut": []
+  },
+  "assets": {
+   "goes": [
+    "id",
+    "name",
+    "category",
+    "purchase_date",
+    "cost_cents",
+    "cost_id",
+    "source_id",
+    "life_months",
+    "residual_cents",
+    "disposed_on",
+    "disposal_proceeds_cents",
+    "disposal_source_id",
+    "notes",
+    "created_at",
+    "vat_cents",
+    "disposal_vat_cents",
+    "input_vat_denied"
+   ],
+   "leftOut": []
+  },
+  "stock_purchase_lines": {
+   "goes": [
+    "id",
+    "cost_id",
+    "item_id",
+    "qty_invoiced",
+    "qty_received",
+    "unit_cost_cents",
+    "line_cents",
+    "vat_code",
+    "sort"
+   ],
+   "leftOut": []
+  },
+  "stock_takes": {
+   "goes": [
+    "id",
+    "date",
+    "note",
+    "created_by",
+    "created_at"
+   ],
+   "leftOut": []
+  },
+  "stock_take_lines": {
+   "goes": [
+    "id",
+    "stock_take_id",
+    "item_id",
+    "system_qty",
+    "counted_qty",
+    "reason"
+   ],
+   "leftOut": []
+  },
+  "stock_claims": {
+   "goes": [
+    "id",
+    "date",
+    "kind",
+    "supplier",
+    "item_id",
+    "cost_id",
+    "qty",
+    "value_cents",
+    "reason",
+    "created_by",
+    "created_at"
+   ],
+   "leftOut": []
+  },
+  "stock_claim_settlements": {
+   "goes": [
+    "id",
+    "claim_id",
+    "date",
+    "kind",
+    "amount_cents",
+    "cost_id",
+    "reason",
+    "created_by",
+    "created_at"
+   ],
+   "leftOut": []
+  },
+  "stock_moves": {
+   "goes": [
+    "id",
+    "seq",
+    "item_id",
+    "date",
+    "kind",
+    "qty",
+    "value_cents",
+    "contra",
+    "document_id",
+    "document_line_id",
+    "cost_id",
+    "purchase_line_id",
+    "stock_take_id",
+    "claim_id",
+    "reverses_id",
+    "reason",
+    "qty_after",
+    "value_after_cents",
+    "created_by",
+    "created_at"
+   ],
+   "leftOut": []
+  },
+  "labour_entries": {
+   "goes": [
+    "id",
+    "date",
+    "worker_id",
+    "project_id",
+    "work_type_id",
+    "days",
+    "wage_cents",
+    "allowance_cents",
+    "note",
+    "created_by",
+    "created_at"
+   ],
+   "leftOut": []
+  },
+  "wage_payments": {
+   "goes": [
+    "id",
+    "date",
+    "worker_id",
+    "amount_cents",
+    "source_id",
+    "note",
+    "created_by",
+    "created_at"
+   ],
+   "leftOut": []
+  },
+  "worker_savings": {
+   "goes": [
+    "id",
+    "date",
+    "worker_id",
+    "amount_cents",
+    "note",
+    "created_at"
+   ],
+   "leftOut": []
+  },
+  "employees": {
+   "goes": [
+    "id",
+    "name",
+    "is_director",
+    "salary_cents",
+    "age_band",
+    "medical_members",
+    "uif",
+    "start_date",
+    "end_date",
+    "active",
+    "created_at",
+    "leave_days_per_week",
+    "annual_leave_days",
+    "family_leave_days",
+    "leave_from",
+    "leave_opening_annual",
+    "leave_opening_sick",
+    "leave_opening_family",
+    "leave_opening_given"
+   ],
+   "leftOut": [
+    "id_number",
+    "tax_number",
+    "bank_details",
+    "tax_details"
+   ]
+  },
+  "pay_runs": {
+   "goes": [
+    "id",
+    "period",
+    "pay_date",
+    "source_id",
+    "status",
+    "journal_id",
+    "created_by",
+    "created_at"
+   ],
+   "leftOut": []
+  },
+  "pay_lines": {
+   "goes": [
+    "id",
+    "run_id",
+    "employee_id",
+    "is_director",
+    "salary_cents",
+    "extra_cents",
+    "gross_cents",
+    "paye_cents",
+    "uif_employee_cents",
+    "uif_employer_cents",
+    "sdl_cents",
+    "net_cents",
+    "note",
+    "overtime_cents",
+    "commission_cents",
+    "unpaid_leave_days",
+    "unpaid_leave_cents",
+    "leave_paid_out_days",
+    "leave_paid_out_given",
+    "leave_paid_out_cents",
+    "monthly_salary_cents",
+    "medical_credit_cents"
+   ],
+   "leftOut": []
+  },
+  "leave_entries": {
+   "goes": [
+    "id",
+    "employee_id",
+    "kind",
+    "adjustment",
+    "from_date",
+    "to_date",
+    "days",
+    "paid",
+    "certificate",
+    "reason",
+    "created_by",
+    "created_at"
+   ],
+   "leftOut": [
+    "note"
+   ]
+  },
+  "leave_pay_years": {
+   "goes": [
+    "fy_end",
+    "journal_id",
+    "owed_cents",
+    "people",
+    "created_by",
+    "created_at"
+   ],
+   "leftOut": []
+  },
+  "dividends": {
+   "goes": [
+    "id",
+    "declared_on",
+    "paid_on",
+    "shareholder",
+    "gross_cents",
+    "exempt",
+    "dwt_cents",
+    "net_cents",
+    "source_id",
+    "note",
+    "journal_id",
+    "paid_journal_id",
+    "created_by",
+    "created_at",
+    "conduit"
+   ],
+   "leftOut": []
+  },
+  "sars_payments": {
+   "goes": [
+    "id",
+    "kind",
+    "period",
+    "date",
+    "amount_cents",
+    "source_id",
+    "reference",
+    "journal_id",
+    "created_by",
+    "created_at"
+   ],
+   "leftOut": []
+  },
+  "partners": {
+   "goes": [
+    "id",
+    "name",
+    "share_bp",
+    "capital_account_id",
+    "current_account_id",
+    "active",
+    "created_at"
+   ],
+   "leftOut": []
+  },
+  "profit_shares": {
+   "goes": [
+    "fy_end",
+    "journal_id",
+    "profit_cents",
+    "created_by",
+    "created_at",
+    "shares"
+   ],
+   "leftOut": []
+  },
+  "year_ends": {
+   "goes": [
+    "fy_end",
+    "note",
+    "created_at"
+   ],
+   "leftOut": []
+  },
+  "year_end_figures": {
+   "goes": [
+    "fy_end",
+    "account_id",
+    "amount_cents",
+    "shap_cents"
+   ],
+   "leftOut": []
+  },
+  "sbc_years": {
+   "goes": [
+    "fy_end",
+    "sbc",
+    "updated_at",
+    "updated_by"
+   ],
+   "leftOut": []
+  },
+  "trips": {
+   "goes": [
+    "id",
+    "date",
+    "reason",
+    "km",
+    "business",
+    "project_id",
+    "client_id",
+    "created_at"
+   ],
+   "leftOut": [
+    "from_place",
+    "to_place"
+   ]
+  },
+  "logbook_years": {
+   "goes": [
+    "year_end",
+    "odometer_start",
+    "odometer_end"
+   ],
+   "leftOut": [
+    "vehicle"
+   ]
+  },
+  "time_entries": {
+   "goes": [
+    "id",
+    "project_id",
+    "started_at",
+    "ended_at",
+    "minutes",
+    "note",
+    "billed_document_id",
+    "created_at",
+    "user_id"
+   ],
+   "leftOut": []
+  },
+  "balance_checks": {
+   "goes": [
+    "id",
+    "account_id",
+    "date",
+    "statement_balance_cents",
+    "note",
+    "created_at"
+   ],
+   "leftOut": []
+  },
+  "statement_details": {
+   "goes": [
+    "id",
+    "details",
+    "updated_at"
+   ],
+   "leftOut": []
+  },
+  "settings": {
+   "goes": [
+    "id",
+    "company_name",
+    "trading_name",
+    "reg_number",
+    "vat_number",
+    "website",
+    "vat_registered",
+    "vat_rate_bp",
+    "fy_end_month",
+    "invoice_prefix",
+    "invoice_next",
+    "invoice_pad",
+    "quote_prefix",
+    "quote_next",
+    "quote_pad",
+    "payment_days",
+    "quote_valid_days",
+    "invoice_terms",
+    "quote_terms",
+    "markup_bp",
+    "default_receipt_source_id",
+    "default_wage_source_id",
+    "default_cost_source_id",
+    "lock_date",
+    "timezone",
+    "updated_at",
+    "default_brand_id",
+    "business_type",
+    "features",
+    "setup_done",
+    "logo_layout",
+    "accent",
+    "tone",
+    "industry",
+    "sdl",
+    "watermark",
+    "credit_prefix",
+    "credit_next",
+    "credit_pad",
+    "proforma_prefix",
+    "proforma_next",
+    "vat_category",
+    "turnover_tax",
+    "hourly_rate_cents",
+    "approved_pbo",
+    "usage_sent",
+    "usage_sent_at",
+    "tax_number",
+    "paye_registered",
+    "paye_ref",
+    "uif_registered",
+    "uif_ref",
+    "relock_date",
+    "month_end_mode",
+    "month_end_day",
+    "month_locked_through",
+    "accountant_terms_version",
+    "accountant_terms_accepted_at",
+    "incorporated_on",
+    "coida_registered",
+    "books_id"
+   ],
+   "leftOut": [
+    "logo_id",
+    "install_id",
+    "usage_consent",
+    "market_consent",
+    "market_notice_seen",
+    "market_sent_month",
+    "terms_version",
+    "terms_accepted_at",
+    "bank_details",
+    "pay_link",
+    "payshap_id",
+    "phone",
+    "email",
+    "address",
+    "sars_employer"
+   ]
+  }
  }
 }

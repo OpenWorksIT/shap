@@ -13,7 +13,12 @@ describe('payroll sums (SARS 2027 tables)', () => {
       uifEmployerCents: 17_712,
       sdlCents: 0,
       netCents: 2_000_000 - 211_500 - 17_712,
+      medicalCreditCents: 0,
     });
+    // With two medical aid members, the credit comes off PAYE and is said (SARS's 4116): R376 each in 2027.
+    expect(payLine({ salaryCents: 2_000_000, payDate: '2026-11-25', medicalMembers: 2 })).toMatchObject({ payeCents: 211_500 - 75_200, medicalCreditCents: 75_200 });
+    // No more than the tax: under the threshold, none taken.
+    expect(payLine({ salaryCents: 800_000, payDate: '2026-11-25', medicalMembers: 2 })).toMatchObject({ payeCents: 0, medicalCreditCents: 0 });
     // Under the tax threshold (R99 000 a year): no PAYE, UIF 1%.
     expect(payLine({ salaryCents: 800_000, payDate: '2026-11-25' })).toMatchObject({ payeCents: 0, uifEmployeeCents: 8_000 });
   });

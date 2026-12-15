@@ -49,6 +49,8 @@ export const SORTED_WRITTEN_OFF = { key: 'sorted_written_off', name: 'Patients�
 export const SORTED_SHORTFALLS = { key: 'sorted_shortfalls', name: 'Medical aid shortfalls accepted (Sorted)', code: '4190' } as const;
 /** Why Sorted wrote something off, as it says (older Sorteds don't say: a bad debt). */
 export const SORTED_WRITE_OFF_KINDS = ['shortfall', 'bad_debt'] as const;
+/** Whose account an invoice is on, as Sorted names it to Shap (anything else isn't kept). */
+export const SORTED_ACCOUNT_KINDS = ['private', 'medical_aid', 'company'] as const;
 
 /** Sorted's disciplines (its DISCIPLINES): the fees accounts Shap makes. Anything else goes to "Fees (Sorted)". */
 export const SORTED_DISCIPLINES = [
@@ -106,11 +108,15 @@ export interface SortedHealth {
 }
 
 /** What the owner is told before pasting a link in: each a point on the screen. */
+/** That the figures are the practice's to check: before linking, and beside them once they come in. */
+export const SORTED_CHECK_NOTE =
+  'Shap reads what Sorted sends as it comes, and checks only that each day comes to Sorted’s own totals. The figures are the practice’s, kept in Sorted: check them, and the VAT201 they go into, with your accountant before you rely on them or file anything. Shap is free software from OpenWorks IT, who aren’t accountants, tax practitioners or auditors, and none of this is advice.';
+
 export const SORTED_WHAT_HAPPENS: readonly string[] = [
   'Shap uses the link once, and sends Sorted this business’s name and this Shap’s address, so the practice manager can see who linked. Nothing else goes from here.',
   'From then on Shap asks that Sorted for each day’s invoices, credit notes, payments and write-offs: numbers, dates, amounts, VAT, the kind of account and the discipline. Never a patient’s name, ID or membership number, contact details or diagnosis.',
   'They come into these books by themselves every few hours, from the day you choose: the patients’ accounts, fees by discipline, the VAT on Sorted’s tax invoices (and on this Shap’s VAT201), and the money in accounts of their own until the bank statement shows it arrive.',
   'Nothing dated in a closed month or VAT period comes in: it waits, and this screen says so, until that month is reopened.',
-  'Shap reads what Sorted sends as it comes, and checks only that each day comes to Sorted’s own totals. The figures are the practice’s, kept in Sorted: check them, and the VAT201 they go into, with your accountant before you rely on them or file anything. Shap is free software from OpenWorks IT, who aren’t accountants, tax practitioners or auditors, and none of this is advice.',
+  SORTED_CHECK_NOTE,
   'Unlink whenever you like. What came in stays in the books.',
 ];

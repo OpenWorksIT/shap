@@ -165,7 +165,7 @@ export function UsageBilling() {
                           </td>
                           <td className="small">
                             {used.length ? (
-                              used.map((l) => `${l.count.toLocaleString('en-ZA')} ${(data.prices.find((p) => p.kind === l.kind)?.label ?? l.kind).toLowerCase()}`).join(', ')
+                              used.map((l) => `${l.count.toLocaleString('en-ZA')} ${data.prices.find((p) => p.kind === l.kind)?.label ?? l.kind}`).join(', ')
                             ) : (
                               <span className="muted">Nothing</span>
                             )}
@@ -219,6 +219,7 @@ export function UsageBilling() {
 
 function SourceDrawer({ source, onClose, onSaved, onKey }: { source: Source | null; onClose: () => void; onSaved: () => Promise<void>; onKey: (k: { name: string; key: string }) => void }) {
   const clients = useApi<ClientRow[]>('/api/clients');
+  const { settings } = useAuthed();
   const [prompt, ask] = usePasswordPrompt();
   const toast = useToast();
   const [v, setV] = useState({
@@ -317,8 +318,8 @@ function SourceDrawer({ source, onClose, onSaved, onKey }: { source: Source | nu
         </label>
         <p className="xs muted">
           {v.send
-            ? 'Each month’s invoice goes to the client as soon as the month comes in, on the counts the service sends and with VAT at the standard rate, without anyone checking it first. What it says is yours to answer for (terms 3.1 and 3.3): leave it as a draft if you want to check it, or if another VAT treatment applies (a client abroad, say).'
-            : 'Each month’s invoice waits as a draft, with VAT at the standard rate, for you to check and issue.'}
+            ? `Each month’s invoice goes to the client as soon as the month comes in, on the counts the service sends${settings.vatRegistered ? ' and with VAT at the standard rate' : ''}, without anyone checking it first. What it says is yours to answer for (terms 3.1 and 3.3): leave it as a draft if you want to check it${settings.vatRegistered ? ', or if another VAT treatment applies (a client abroad, say)' : ''}.`
+            : `Each month’s invoice waits as a draft${settings.vatRegistered ? ', with VAT at the standard rate,' : ''} for you to check and issue.`}
         </p>
         {source && (
           <>
@@ -447,7 +448,7 @@ function Prices({ prices, canEdit, onChanged }: { prices: Price[]; canEdit: bool
             <Field label="Each, to the client, before VAT" error={fields.chargeCents}>
               {(p) => <MoneyInput {...p} value={v.chargeCents} onChange={(c) => setV({ ...v, chargeCents: c ?? 0 })} />}
             </Field>
-            <Field label="Each, from the supplier" hint="Only for checking their invoice" error={fields.costCents}>
+            <Field label="Each, from the supplier" hint="What your supplier charges you for one: for checking their invoice, and for the cost of usage to a year end" error={fields.costCents}>
               {(p) => <MoneyInput {...p} value={v.costCents} onChange={(c) => setV({ ...v, costCents: c ?? 0 })} />}
             </Field>
             <Field label="What the supplier calls it" hint="If their invoice uses another name" error={fields.supplierName}>
@@ -521,7 +522,7 @@ function SupplierCheck({ onClose }: { onClose: () => void }) {
                     <th>What</th>
                     <th className="num">Came in</th>
                     <th className="num">Supplier billed</th>
-                    <th className="num">Each, from the supplier, for their count</th>
+                    <th className="num">At the supplier’s price, for their count</th>
                     <th className="num">Supplier’s amount</th>
                   </tr>
                 </thead>

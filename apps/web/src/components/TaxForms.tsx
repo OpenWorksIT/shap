@@ -111,8 +111,8 @@ export function Vat201() {
           {data.sorted.noVat > 0 && (
             <>
               {' '}
-              {data.sorted.noVat === 1 ? 'One of Sorted’s invoices' : `${data.sorted.noVat} of Sorted’s invoices`} (<Money cents={data.sorted.noVatCents} />) carry no VAT, so they’re in no field: whether
-              they should, and how to put it right, is for you and your accountant before you file.
+              {data.sorted.noVat === 1 ? 'One of Sorted’s invoices' : `${data.sorted.noVat} of Sorted’s invoices`} (<Money cents={data.sorted.noVatCents} />){' '}
+              {data.sorted.noVat === 1 ? 'carries no VAT, so it’s in no field: whether it should' : 'carry no VAT, so they’re in no field: whether they should'}, and how to put it right, is for you and your accountant before you file.
             </>
           )}
         </div>

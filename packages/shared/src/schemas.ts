@@ -566,6 +566,8 @@ export const employeeInput = z.object({
   leaveOpeningAnnual: z.number().min(-366).max(366).default(0),
   leaveOpeningSick: z.number().min(0).max(366).default(0),
   leaveOpeningFamily: z.number().min(0).max(30).default(0),
+  /** The owner says the openings above are what was owed and taken then (even nothing): Leave stops asking. */
+  leaveOpeningGiven: z.boolean().optional(),
   /** For their tax certificate (e@syFile): left as it is when not sent. */
   taxDetails: employeeTaxDetailsInput.optional(),
 });

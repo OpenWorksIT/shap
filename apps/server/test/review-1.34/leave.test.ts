@@ -31,7 +31,7 @@ describe('leave, after 1.34’s reviews', () => {
     // A part month: nine days of October's pay.
     await me.post(`/api/pay-runs/${run.id}/lines/${id}`, { salaryCents: 580_645 }, 'PUT');
     const line = (await me.get<{ lines: { employeeId: string; leavePaidOutDays: string; leavePaidOutCents: string }[] }>(`/api/pay-runs/${run.id}`)).lines.find((x) => x.employeeId === id)!;
-    expect(Number(line.leavePaidOutCents)).toBe(Math.round(Number(line.leavePaidOutDays) * dailyRateCents(2_000_000, 5)));
+    expect(Number(line.leavePaidOutCents)).toBe(Math.round(Number(line.leavePaidOutDays) * Math.round(dailyRateCents(2_000_000, 5))));
     expect(Number(line.leavePaidOutCents)).toBeGreaterThan(2_000_000);
     await me.post(`/api/pay-runs/${run.id}`, {}, 'DELETE');
   });
@@ -61,7 +61,8 @@ describe('leave, after 1.34’s reviews', () => {
     const e = (await me.get<Record<string, unknown>[]>('/api/employees')).find((x) => x.id === id)!;
     await me.post(`/api/employees/${id}`, { name: e.name, salaryCents: Number(e.salaryCents), startDate: '2022-01-01', leaveFrom: '2026-11-01', leaveOpeningAnnual: 7 }, 'PUT');
     expect((await me.get<{ people: { id: string; openingNeeded: boolean }[] }>('/api/leave')).people.find((x) => x.id === id)!.openingNeeded).toBe(false);
-    await env.sql`update employees set active = false, end_date = '2026-11-30' where id = ${id}`;
+    // (Gone, with records from the day they started, so the year ends the tests below book reach them.)
+    await env.sql`update employees set active = false, end_date = '2026-01-31', leave_from = null where id = ${id}`;
   });
 
   it('checks Leave pay owed itself at the year end: last year’s figure left there after the leave was paid out shows', async () => {

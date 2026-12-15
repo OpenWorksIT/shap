@@ -21,10 +21,11 @@ import { requireAccess, requireRole, userOrThrow } from '../auth.js';
 import type { Ctx } from '../context.js';
 import type { Db, Tx } from '../db/index.js';
 import type { FastifyInstance } from 'fastify';
+import { dbScope } from '../db/routing.js';
 import { audit } from '../lib/audit.js';
 import { assertOpen, effectiveLock, getSettings, isIsoDate, q, today } from '../lib/books.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
-import { balancesOn, leaveOwedAt, loadLeave, type EmployeeLeave } from '../lib/leave.js';
+import { balancesOn, leaveOwedAt, loadLeave, namesOf, type EmployeeLeave } from '../lib/leave.js';
 import { parse } from '../lib/validate.js';
 import { recomputeDrafts } from './payroll.js';
 
@@ -33,14 +34,16 @@ const idParam = z.object({ id: z.string().uuid() });
 /** Someone whose leave records start after they did, and nobody has said what they were owed then. */
 export const openingNeeded = (l: EmployeeLeave) => Boolean(l.terms.openingDate && l.terms.openingDate > l.employee.startDate && !l.employee.leaveOpeningGiven && !l.terms.endDate);
 
-/** What to look at in someone's leave, in words (none when all's well). */
-export function leaveWarnings(l: EmployeeLeave, on: string): string[] {
+/** What to look at in someone's leave, in words (none when all's well). In a practice's copy of a Shap Pocket share, the owner changes the books on the phone. */
+export function leaveWarnings(l: EmployeeLeave, on: string, pocketCopy = false): string[] {
   const b = balancesOn(l, on);
   const out: string[] = [];
   const left = l.terms.endDate && l.terms.endDate < on;
   if (openingNeeded(l))
     out.push(
-      `Shap’s leave records for ${l.employee.name} start on ${formatDate(l.terms.openingDate, 'long')} with nothing owed then. Under Employees, give what they were owed that day (and save it, even if it was nothing), or their balances, payslips and leave paid out on leaving will be short.`,
+      pocketCopy
+        ? `Shap Pocket’s leave records for ${l.employee.name} start on ${formatDate(l.terms.openingDate, 'long')} with nothing owed then. The owner gives what they were owed that day in Shap Pocket (Employees) and shares the books again: until then, their balances and leave pay owed here are short.`
+        : `Shap’s leave records for ${l.employee.name} start on ${formatDate(l.terms.openingDate, 'long')} with nothing owed then. Under Employees, give what they were owed that day and tick that it is (even if it was nothing), or their balances, payslips and leave paid out on leaving will be short.`,
     );
   if (left && b.annual.owedDays > 0)
     out.push(`Left on ${formatDate(l.terms.endDate, 'long')} with ${formatDays(b.annual.owedDays)} of annual leave owed: it’s paid out on leaving (BCEA s40), in their last pay run. If it was paid some other way, record an adjustment saying so.`);
@@ -83,7 +86,7 @@ async function payOwed(db: Db, fy: { start: string; end: string; label: string }
  * the day before, against salaries (a director's part against their remuneration). Replaces what
  * was booked for the year.
  */
-async function bookYear(tx: Tx, fy: { start: string; end: string; label: string }, userId: string): Promise<{ owedCents: number; movedCents: number }> {
+async function bookYear(tx: Tx, fy: { start: string; end: string; label: string }, userId: string): Promise<{ owedCents: number; movedCents: number; directorsAssumed: boolean }> {
   const [old] = await tx<{ journalId: string | null }[]>`select journal_id from leave_pay_years where fy_end = ${fy.end}`;
   if (old?.journalId) await tx`delete from journals where id = ${old.journalId}`;
   await tx`delete from leave_pay_years where fy_end = ${fy.end}`;
@@ -94,16 +97,20 @@ async function bookYear(tx: Tx, fy: { start: string; end: string; label: string 
   const moved = owed.cents - Number(bal!.t);
   // The directors' part of the change: theirs now, less theirs in what Leave pay owed held before.
   // Booked for the year before: as booked. Otherwise their share of what it held, from the leave
-  // records then (an accountant's own journal there, say, isn't all employees').
+  // records then (an accountant's own journal there, say, isn't all employees'); where the records
+  // don't reach back then (the usual first booking), assumed to be their share now, and said.
   const prevEnd = addDays(fy.start, -1);
   const [prev] = await tx<{ people: { isDirector: boolean; cents: number }[] }[]>`select people from leave_pay_years where fy_end = ${prevEnd}::date`;
   const [held] = await tx<{ t: string }[]>`
     select coalesce(-sum(l.amount_cents), 0)::bigint as t from ledger l join accounts a on a.id = l.account_id
     where a.system_key = 'leave_payable' and l.date <= ${prevEnd}::date`;
   let directorsBefore = (prev?.people ?? []).filter((p) => p.isDirector).reduce((t, p) => t + Number(p.cents), 0);
+  let directorsAssumed = false;
   if (!prev && Number(held!.t) !== 0) {
     const then = await leaveOwedAt(tx, prevEnd);
-    directorsBefore = then.cents ? Math.round((Number(held!.t) * then.directorsCents) / then.cents) : 0;
+    const share = then.uncovered.length ? owed : then;
+    directorsAssumed = then.uncovered.length > 0;
+    directorsBefore = share.cents ? Math.round((Number(held!.t) * share.directorsCents) / share.cents) : 0;
   }
   const directorsMoved = owed.directorsCents - directorsBefore;
   const employeesMoved = moved - directorsMoved;
@@ -122,7 +129,7 @@ async function bookYear(tx: Tx, fy: { start: string; end: string; label: string 
     await line('leave_payable', -moved, 'Leave pay owed');
   }
   await tx`insert into leave_pay_years (fy_end, journal_id, owed_cents, people, created_by) values (${fy.end}, ${journalId}, ${owed.cents}, ${tx.json(owed.people as never)}, ${userId})`;
-  return { owedCents: owed.cents, movedCents: moved };
+  return { owedCents: owed.cents, movedCents: moved, directorsAssumed };
 }
 
 /** The checks a leave entry goes through before it's saved (the rest are the schema's). */
@@ -175,6 +182,7 @@ export function registerLeaveRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.get('/api/leave', view, async (req) => {
     const on = isIsoDate(q(req).on) ? q(req).on! : today();
+    const pocketCopy = dbScope.getStore()?.client?.kind === 'pocket';
     const people = (await loadLeave(sql)).map((l) => ({
       id: l.employee.id,
       name: l.employee.name,
@@ -183,10 +191,10 @@ export function registerLeaveRoutes(app: FastifyInstance, ctx: Ctx): void {
       endDate: l.employee.endDate,
       terms: l.terms,
       balances: balancesOn(l, on),
-      warnings: leaveWarnings(l, on),
+      warnings: leaveWarnings(l, on, pocketCopy),
       openingNeeded: openingNeeded(l),
     }));
-    return { on, people };
+    return { on, people, pocketCopy };
   });
 
   app.get('/api/leave/employee/:id', view, async (req) => {
@@ -194,7 +202,7 @@ export function registerLeaveRoutes(app: FastifyInstance, ctx: Ctx): void {
     const [l] = await loadLeave(sql, id);
     if (!l) throw notFound('Employee');
     const on = today();
-    return { id, name: l.employee.name, terms: l.terms, balances: balancesOn(l, on), warnings: leaveWarnings(l, on), entries: [...l.entries].reverse(), paidOut: l.paidOut };
+    return { id, name: l.employee.name, terms: l.terms, balances: balancesOn(l, on), warnings: leaveWarnings(l, on, dbScope.getStore()?.client?.kind === 'pocket'), entries: [...l.entries].reverse(), paidOut: l.paidOut };
   });
 
   /** The working days between two dates for someone, public holidays left out: what a leave entry suggests. */
@@ -266,6 +274,13 @@ export function registerLeaveRoutes(app: FastifyInstance, ctx: Ctx): void {
     const { fyEnd } = parse(z.object({ fyEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }), req.body);
     const fy = await yearFor(fyEnd);
     if (fy.end >= today()) throw badRequest('That year hasn’t ended yet: book its leave pay once it has.');
+    // Records that don't reach the year end can't say what was owed then: booking would replace an
+    // accountant's provision with nothing.
+    const { uncovered } = await leaveOwedAt(sql, fy.end);
+    if (uncovered.length)
+      throw badRequest(
+        `Shap’s leave records for ${namesOf(uncovered)} start after ${formatDate(fy.end, 'long')}, so they can’t say what was owed then: the leave pay owed at that year end is your accountant’s figure. Book a year end the records reach.`,
+      );
     // Later years booked already were worked out from this one's figure: they're booked again too.
     const later = (await sql<{ fyEnd: string }[]>`select fy_end::text from leave_pay_years where fy_end > ${fy.end}::date order by fy_end`).map((r) => r.fyEnd);
     await assertOpen(sql, fy.end, ...later);
@@ -275,7 +290,7 @@ export function registerLeaveRoutes(app: FastifyInstance, ctx: Ctx): void {
       for (const end of later) await bookYear(tx, financialYear(end, s.fyEndMonth), user.id);
       return first;
     });
-    await audit(sql, { userId: user.id, action: 'create', entity: 'leave_pay', entityId: null, ip: req.ip, details: { fyEnd: fy.end, owedCents: done.owedCents, movedCents: done.movedCents, alsoBooked: later } });
+    await audit(sql, { userId: user.id, action: 'create', entity: 'leave_pay', entityId: null, ip: req.ip, details: { fyEnd: fy.end, owedCents: done.owedCents, movedCents: done.movedCents, directorsAssumed: done.directorsAssumed, alsoBooked: later } });
     return { ...done, alsoBooked: later };
   });
 

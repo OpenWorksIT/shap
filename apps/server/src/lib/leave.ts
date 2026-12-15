@@ -106,11 +106,19 @@ export async function salaryOn(db: Db, employeeId: string, on: string, fallback:
   return r ? Number(r.s) : Number(fallback);
 }
 
+/** Names in a sentence: "A, B and C", or "A, B, C and 2 more". */
+export const namesOf = (xs: string[], max = 3) =>
+  xs.length > max ? `${xs.slice(0, max).join(', ')} and ${xs.length - max} more` : xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs.join('');
+
 export interface LeaveOwed {
   on: string;
   people: { employeeId: string; name: string; isDirector: boolean; days: number; dayCents: number; cents: number; left: boolean }[];
   cents: number;
   directorsCents: number;
+  /** Employed on the day, with Shap's leave records for them starting after it: the records can't say what was owed then. */
+  uncovered: string[];
+  /** Counted, with what they were owed when their records started still not given (Leave asks): the figure is short. */
+  openings: string[];
 }
 
 /**
@@ -120,9 +128,17 @@ export interface LeaveOwed {
  */
 export async function leaveOwedAt(db: Db, on: string): Promise<LeaveOwed> {
   const people: LeaveOwed['people'] = [];
+  const uncovered: string[] = [];
+  const openings: string[] = [];
   for (const l of await loadLeave(db)) {
-    // Not started yet, or before Shap's leave records for them start (nothing to go on).
-    if (l.employee.startDate > on || (l.terms.openingDate && l.terms.openingDate > on)) continue;
+    if (l.employee.startDate > on) continue;
+    // Before Shap's leave records for them start: nothing to go on. Someone still employed then was
+    // owed something the records can't tell (an accountant's provision has it, if anything).
+    if (l.terms.openingDate && l.terms.openingDate > on) {
+      if (!l.terms.endDate || l.terms.endDate >= on) uncovered.push(l.employee.name);
+      continue;
+    }
+    if (l.terms.openingDate && l.terms.openingDate > l.employee.startDate && !l.employee.leaveOpeningGiven) openings.push(l.employee.name);
     const b = balancesOn(l, on);
     const days = Math.max(0, b.annual.owedDays);
     if (days <= 0) continue;
@@ -131,7 +147,7 @@ export async function leaveOwedAt(db: Db, on: string): Promise<LeaveOwed> {
     // The day's pay to the cent, as shown, so each line multiplies out.
     people.push({ employeeId: l.employee.id, name: l.employee.name, isDirector: l.employee.isDirector, days, dayCents, cents: Math.round(days * dayCents), left: Boolean(l.employee.endDate && l.employee.endDate < on) });
   }
-  return { on, people, cents: people.reduce((t, p) => t + p.cents, 0), directorsCents: people.filter((p) => p.isDirector).reduce((t, p) => t + p.cents, 0) };
+  return { on, people, cents: people.reduce((t, p) => t + p.cents, 0), directorsCents: people.filter((p) => p.isDirector).reduce((t, p) => t + p.cents, 0), uncovered, openings };
 }
 
 /**

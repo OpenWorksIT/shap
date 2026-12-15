@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { ACCOUNTANT_TERMS_URL, ACCOUNTANT_TERMS_VERSION, accountInput, cipcKind, INDUSTRIES, SHAP_REVENUE_NAMES, attachmentInput, brandInput, categoryInput, entity, featureOn, industryProfile, isTask, profileInput, settingsInput, settingsNumberProblem, sourceInput, TERMS_URL, tidyNumbers, tweaksFor, userInput, vatRateOn, withNeeds, workTypeInput, type Role } from '@shap/shared';
 import { z } from 'zod';
-import { accessOf, canAny, checkNewPassword, confirmPassword, createUser, endOtherSessions, hashPassword, requireAccess, requireRole, seesBooks, sessionToken, userOrThrow, type AuthUser } from '../auth.js';
+import { accessOf, can, canAny, checkNewPassword, confirmPassword, createUser, endOtherSessions, hashPassword, requireAccess, requireRole, seesBooks, sessionToken, userOrThrow, type AuthUser } from '../auth.js';
 import type { Ctx } from '../context.js';
 import { pgCode, PG, type Db } from '../db/index.js';
 import { dbScope } from '../db/routing.js';
@@ -155,6 +155,11 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: Ctx): void {
           accountantTermsVersion: s.accountantTermsVersion,
         },
       };
+    }
+    // The employer's contact person for SARS (name, cellphone, email): for whoever sees the payroll.
+    if (!can(user, 'payroll.view')) {
+      const { sarsEmployer: _s, ...settings } = ref.settings as typeof ref.settings & { sarsEmployer?: unknown };
+      return { ...ref, settings, emailOn: Boolean(ctx.config.SMTP_URL) };
     }
     return { ...ref, emailOn: Boolean(ctx.config.SMTP_URL) };
   });

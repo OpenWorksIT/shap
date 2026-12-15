@@ -40,20 +40,20 @@ interface PayOwed {
   fy: { start: string; end: string; label: string };
   ended: boolean;
   locked: boolean;
-  owed: { on: string; cents: number; people: { employeeId: string; name: string; days: number; dayCents: number; cents: number; left: boolean }[] };
+  owed: { on: string; cents: number; people: { employeeId: string; name: string; days: number; dayCents: number; cents: number; left: boolean }[]; uncovered: string[]; openings: string[] };
   booked: { owedCents: number; createdAt: string } | null;
   booksCents: number;
 }
 
-/** What the balances rest on, wherever they show. */
 /** "A, B and C". */
 const andList = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 
+/** What the balances rest on, wherever they show. */
 export const LEAVE_NOTE =
   'Worked out from the leave recorded here and the BCEA’s least (three weeks’ annual leave a year, six weeks’ sick leave in three years, three family responsibility days a year), with what each person’s terms add. A sectoral determination, a bargaining council or their contract can give more: set it on the employee. Shap keeps the records and does the sums. An aid, not advice: what your business owes its people (the BCEA, a sectoral determination, a bargaining council agreement, their contract) is yours to follow, so check it with your accountant or a labour practitioner.';
 
 export function LeaveTab() {
-  const { data, error, reload } = useApi<{ on: string; people: Person[] }>('/api/leave');
+  const { data, error, reload } = useApi<{ on: string; people: Person[]; pocketCopy?: boolean }>('/api/leave');
   const [record, setRecord] = useState<{ employeeId?: string; entry?: Entry } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   if (error) return <ErrorBox error={error} onRetry={reload} />;
@@ -71,8 +71,11 @@ export function LeaveTab() {
       )}
       {people.some((p) => p.openingNeeded) && (
         <div className="banner signal small">
-          Shap’s leave records for {people.filter((p) => p.openingNeeded).map((p) => p.name).join(', ')} start after they did, with nothing owed then. Under Employees, give what
-          each was owed that day (and save it, even if it was nothing), or their balances, payslips and leave paid out on leaving will be short.
+          {data.pocketCopy ? 'Shap Pocket’s' : 'Shap’s'} leave records for {andList(people.filter((p) => p.openingNeeded).map((p) => `${p.name} (from ${formatDate(p.terms.openingDate!, 'long')})`))} start after
+          they did, with nothing owed then.{' '}
+          {data.pocketCopy
+            ? 'The owner gives what each was owed that day in Shap Pocket (Employees) and shares the books again: until then, their balances and leave pay owed here are short.'
+            : 'Under Employees, give what each was owed that day and tick that it is (even if it was nothing), or their balances, payslips and leave paid out on leaving will be short.'}
         </div>
       )}
       {people.length ? (
@@ -369,8 +372,12 @@ function LeavePayOwed() {
   const book = async () => {
     setBusy(true);
     try {
-      const r = await api<{ alsoBooked: string[] }>('/api/leave/pay-owed', { body: { fyEnd: data.fy.end } });
-      toast(r.alsoBooked.length ? `Booked, and booked again for the year ends after it (${andList(r.alsoBooked.map((d) => formatDate(d)))})` : 'Booked: it’s in the books at the year end');
+      const r = await api<{ alsoBooked: string[]; directorsAssumed: boolean }>('/api/leave/pay-owed', { body: { fyEnd: data.fy.end } });
+      toast(
+        `${r.alsoBooked.length ? `Booked, and booked again for the year ends after it (${andList(r.alsoBooked.map((d) => formatDate(d)))})` : 'Booked: it’s in the books at the year end'}${
+          r.directorsAssumed ? '. The directors’ share of what Leave pay owed held before is taken as their share now (the leave records don’t reach back then): your accountant checks it' : ''
+        }`,
+      );
       await reload();
     } catch (err) {
       if (!(err instanceof ApiError)) console.error(err);
@@ -427,6 +434,16 @@ function LeavePayOwed() {
       ) : (
         <p className="small muted">No annual leave owed at the year end, by the leave records.</p>
       )}
+      {data.owed.uncovered.length > 0 && (
+        <div className="banner signal small">
+          Shap’s leave records for {andList(data.owed.uncovered)} start after this year end, so they can’t say what was owed then: the leave pay owed at {formatDate(data.fy.end, 'long')} is your accountant’s figure (Leave pay owed holds {formatZar(data.booksCents)}), and Shap doesn’t book it.
+        </div>
+      )}
+      {data.owed.uncovered.length === 0 && data.owed.openings.length > 0 && (
+        <div className="banner signal small">
+          What {andList(data.owed.openings)} {data.owed.openings.length === 1 ? 'was' : 'were'} owed when Shap’s leave records for them started hasn’t been given, so this figure is short: give it under Employees first.
+        </div>
+      )}
       <p className="small">
         {data.booked
           ? same
@@ -436,7 +453,7 @@ function LeavePayOwed() {
             ? `Not booked for this year end yet: Leave pay owed holds ${formatZar(data.booksCents)} at the year end.`
             : 'The year hasn’t ended: book it once it has.'}
       </p>
-      {isOwner && data.ended && !data.locked && !same && (data.owed.cents !== 0 || data.booked || data.booksCents !== 0) && (
+      {isOwner && data.ended && !data.locked && !same && data.owed.uncovered.length === 0 && (data.owed.cents !== 0 || data.booked || data.booksCents !== 0) && (
         <div className="row">
           <button className="btn primary" disabled={busy} onClick={() => void book()}>
             {data.booked ? 'Book it again' : 'Book it'}

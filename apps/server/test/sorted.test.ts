@@ -9,7 +9,8 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addDays, formatDate, SORTED_EVERY_HOURS, SORTED_WHAT_HAPPENS, sortedFeesName } from '@shap/shared';
 import { today } from '../src/lib/books.js';
-import { bringSorted, sortedTick } from '../src/modules/sorted.js';
+import { bringSorted, realDay, sortedTick } from '../src/modules/sorted.js';
+import { auditBooks } from '../src/audit/books.js';
 import { vat201 } from '../src/modules/taxforms.js';
 import { cashForecast } from '../src/modules/forecast.js';
 import { expectCleanAudit, login, setup, type TestEnv } from './helpers.js';
@@ -345,6 +346,58 @@ describe('a practice’s Sorted, linked', () => {
     expect(f.items.some((x: { label: string }) => /Patients’ accounts from Sorted/.test(x.label))).toBe(true);
   });
 
+  it('keeps a payment Sorted moves from an open day into a closed month, though the two are asked for apart, and says it once', async () => {
+    // (1.34's second accounting review: the next run of days took it out, and the change was
+    // reported again as one further back.)
+    await env.sql`update sorted_links set brought_through = ${today()} where unlinked_at is null`;
+    await env.sql`update settings set lock_date = ${d(20)}`;
+    const p = books.payments.find((x) => x.invoice === 'INV-000103')!;
+    p.date = d(15);
+    const r = await bringSorted(env.ctx, env.sql);
+    expect(r!.problems.filter((x) => /changed a payment on invoice INV-000103 in a closed period/.test(x.text))).toHaveLength(1);
+    expect(r!.problems.filter((x) => /owed .* at the start of/.test(x.text))).toEqual([]);
+    expect((await env.sql<{ date: string }[]>`select date::text from sorted_entries where kind = 'payment' and invoice = 'INV-000103'`).map((x) => x.date)).toEqual([d(36)]);
+    p.date = d(36);
+    await env.sql`update settings set lock_date = null`;
+    await bringSorted(env.ctx, env.sql);
+  });
+
+  it('keeps only Sorted’s own words for a discipline, an account and a way of paying, and takes only days on the calendar', async () => {
+    // (1.34's second security review: free text Sorted sent beside them was stored.)
+    books.invoices.push({ number: 'INV-000106', date: d(36), account: 'Made-up Patient 8001015009087', discipline: 'F32.1 Made-up Patient', exclVatCents: 10_000, vatCents: 1_500, vatRateBp: 1500, totalCents: 11_500 });
+    books.payments.push({ id: 'e'.repeat(32), date: d(36), invoice: 'INV-000106', method: 'Made-up Patient pays', amountCents: 11_500 });
+    const r = await bringSorted(env.ctx, env.sql);
+    const [kept] = await env.sql<{ t: string }[]>`select string_agg(concat_ws('|', account_kind, discipline, method), ' ') as t from sorted_entries`;
+    expect(kept!.t).not.toMatch(/Made-up Patient|8001015009087|F32\.1/);
+    expect(JSON.stringify(r!.problems)).not.toMatch(/Made-up Patient|8001015009087|F32\.1/);
+    expect((await env.sql<{ method: string }[]>`select method from sorted_entries where key = ${'e'.repeat(32)}`)[0]!.method).toBe('other');
+    books.invoices.pop();
+    books.payments.pop();
+    await bringSorted(env.ctx, env.sql);
+    expect(realDay('2026-11-30')).toBe(true);
+    expect(realDay('2026-11-31')).toBe(false);
+    expect(realDay('2027-02-29')).toBe(false);
+  });
+
+  it('says when an invoice’s VAT doesn’t come to the rate it states, and the audit names invoices without VAT', async () => {
+    books.invoices.push(
+      { number: 'INV-000107', date: d(36), account: 'private', discipline: 'psychology', exclVatCents: 10_000, vatCents: 1_550, vatRateBp: 1500, totalCents: 11_550 },
+      { number: 'INV-000108', date: d(36), account: 'private', discipline: 'psychology', exclVatCents: 10_000, vatCents: 0, vatRateBp: 0, totalCents: 10_000 },
+    );
+    const r = await bringSorted(env.ctx, env.sql);
+    expect(r!.problems).toContainEqual(expect.objectContaining({ level: 'warn', text: expect.stringMatching(/The VAT on invoice INV-000107 from Sorted doesn’t come to the rate it states/) }));
+    expect((await auditBooks(env.sql)).some((i) => i.level === 'warn' && /1 of Sorted’s invoices in the year to .* \(R\s?100\.00: INV-000108\) carry no VAT/.test(i.text))).toBe(true);
+    books.invoices.splice(-2);
+    await bringSorted(env.ctx, env.sql);
+  });
+
+  it('counts what’s left of the link’s opening balance in the forecast’s money in', async () => {
+    const f = await cashForecast(env.sql, today());
+    const rest = f.items.filter((x: { label: string }) => /from before the link/.test(x.label));
+    expect(rest).toHaveLength(1);
+    expect(rest[0]!.cents).toBe(OPENING);
+  });
+
   it('unlinks: Sorted is told, and what came in stays', async () => {
     const before = await balance('sorted_debtors');
     const r = await owner.post('/api/sorted/unlink');
@@ -363,17 +416,24 @@ describe('a practice’s Sorted, linked', () => {
     const before = await balance('sorted_debtors');
     const over = await owner.call({ method: 'POST', url: '/api/sorted/link', payload: { link: `${base}/link#${CODE}`, startsOn: start } });
     expect(over.statusCode).toBe(400);
-    expect(over.json().error).toMatch(/already have Sorted’s records up to .*: choose .* or later/);
+    expect(over.json().error).toMatch(/already have Sorted’s records up to .*: choose .*, the day after, so nothing comes in twice and no day is left out/);
     // Too far back to bring in while the owner waits.
     expect((await owner.call({ method: 'POST', url: '/api/sorted/link', payload: { link: `${base}/link#${CODE}`, startsOn: '1990-01-01' } })).statusCode).toBe(400);
-    // Carrying on from the day after the last record: no second opening balance, nothing twice.
+    // A later day would leave days out (1.34's second accounting review).
     await env.sql`update sorted_links set brought_through = ${d(36)}`;
+    expect((await owner.call({ method: 'POST', url: '/api/sorted/link', payload: { link: `${base}/link#${CODE}`, startsOn: d(38) } })).statusCode).toBe(400);
+    // A payment Sorted took on the last day brought in, after the last link last asked: carrying on
+    // from the day after, only that difference comes in as this link's opening, and it's said.
+    books.payments.push({ id: '7'.repeat(32), date: d(36), invoice: 'INV-000103', method: 'eft', amountCents: 10_000 });
     const r = await owner.post('/api/sorted/link', { link: `${base}/link#${CODE}`, startsOn: d(37) });
     expect(r.practiceName).toBe('Greenacres Health (made up)');
-    expect(await balance('sorted_debtors')).toBe(before);
-    expect((await env.sql`select count(*)::int as n from sorted_entries where kind = 'opening'`)[0]!.n).toBe(1);
+    expect(await balance('sorted_debtors')).toBe(before - 10_000);
+    const openings = await env.sql<{ t: string }[]>`select total_cents::text as t from sorted_entries where kind = 'opening' order by came_at`;
+    expect(openings.map((x) => Number(x.t))).toEqual([OPENING, -10_000]);
     const shown = await owner.get('/api/sorted');
-    expect(shown.link.problems.filter((x: { text: string }) => /owed .* at the start of/.test(x.text))).toEqual([]);
+    expect(shown.link.problems).toContainEqual(expect.objectContaining({ level: 'warn', text: expect.stringMatching(/the last link brought in .*: the R\s?100\.00 between them .* came in against suspense as this link’s opening/) }));
+    expect(shown.link.problems.filter((x: { text: string }) => /something changed in Sorted before then/.test(x.text))).toEqual([]);
+    books.payments.pop();
     await owner.post('/api/sorted/unlink');
     await expectCleanAudit(env.sql);
   });

@@ -188,7 +188,7 @@ describe('the statements: day labour that’s employment in the law, and subcont
       await me.post('/api/labour', { date: '2025-07-10', entries: [{ workerId: sub.id, days: 3, wageCents: 600_000 }] });
       const s = await buildStatements(env.sql, '2026-02-28');
       const look = (start: string) => s.checks.find((c) => c.label.startsWith(start));
-      expect(look('Leave pay and bonuses owed on day labour')!.detail).toMatch(/Workers keeps no leave for day labour \(from 24 hours a month, the BCEA’s leave applies: s19\(1\)\)/);
+      expect(look('Leave pay and bonuses owed on day labour')!.detail).toMatch(/Workers keeps no leave or bonuses for day labour \(from 24 hours a month, the BCEA’s leave applies: s19\(1\)\)/);
       const uif = look('PAYE, UIF and the Compensation Fund on day wages')!;
       expect(uif.ok).toBe(false);
       expect(uif.detail).toMatch(/and UIF to the R\s?2 700\.00 earned in the 3 months a worker reached about 24 hours/);

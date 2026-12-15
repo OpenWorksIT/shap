@@ -228,9 +228,10 @@ date, kilometres and reason, and the logbook's odometer readings; the accounts; 
 details: its name, its registration, VAT, PAYE, UIF and income tax numbers (a sole proprietor's
 income tax number is their own), its year end and invoice terms, and what the owner filled in for
 its financial statements (directors, addresses, secretary, bankers). Left out: who signs in, photos
-of slips, employees' ID, tax and bank numbers, the contact details, addresses and notes of
-customers, workers and jobs, the address, phone, email and bank details in the business's settings
-and on its trading names, where trips went from and to, the logbook's vehicle, and the tax
+of slips, employees' ID, tax and bank numbers and the details SARS's certificates ask of them (home
+address, cellphone, email, bank account), the contact details, addresses and notes of customers,
+workers and jobs, the address, phone, email and bank details in the business's settings and on its
+trading names, the contact person for SARS, where trips went from and to, the logbook's vehicle, and the tax
 estimates saved in Pocket (a sole proprietor's carry their income from elsewhere)
 (`SHARE_TABLES` in packages/shared pocket-share.ts; the panel's words, `SHARE_WHAT_GOES`, are tested
 against a file). It goes only where the owner sends or saves it, from Pocket's share sheet (on a

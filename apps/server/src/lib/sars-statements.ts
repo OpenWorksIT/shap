@@ -78,13 +78,19 @@ export async function statementCheck(db: Db, s: SarsStatement): Promise<Statemen
     books = (await owedOn(db, ['paye_payable', 'uif_payable', 'sdl_payable'], s.statementDate)) - Number(r!.c);
     how = 'The PAYE, UIF and SDL accounts on that day, less what pay runs paid after the statement’s last month';
   } else {
-    // Provisional tax paid for a year after the statement's last one isn't on it (SARS keeps it on
-    // the provisional tax statement until that year is assessed): it's added back.
+    // A year after the statement's last one isn't on it: SARS keeps its provisional tax on the
+    // provisional tax statement until that year is assessed, and hasn't assessed its tax. So the
+    // provisional tax paid for it is added back, and its tax charge (a journal crediting the income
+    // tax account against the income tax expense, dated after the last year) taken off.
     const [r] = await db<{ c: string }[]>`
       select coalesce(sum(amount_cents), 0)::bigint as c from sars_payments
       where kind = 'irp6' and date <= ${s.statementDate}::date and period > ${s.lastPeriod.slice(0, 7)}`;
-    books = (await owedOn(db, ['income_tax_payable'], s.statementDate)) + Number(r!.c);
-    how = 'The income tax account on that day (Shap’s year-end tax journals, less the provisional tax paid), without provisional tax paid for a year after the statement’s last one';
+    const [later] = await db<{ c: string }[]>`
+      select coalesce(-sum(l.amount_cents), 0)::bigint as c from ledger l join accounts a on a.id = l.account_id
+      where a.system_key = 'income_tax_payable' and l.amount_cents < 0 and l.date > ${s.lastPeriod}::date and l.date <= ${s.statementDate}::date
+        and exists (select 1 from ledger x join accounts b on b.id = x.account_id where x.source = l.source and x.source_id = l.source_id and b.system_key = 'income_tax')`;
+    books = (await owedOn(db, ['income_tax_payable'], s.statementDate)) + Number(r!.c) - Number(later!.c);
+    how = 'The income tax account on that day (Shap’s year-end tax journals, less the provisional tax paid), without the years after the statement’s last one (their tax charge and provisional tax)';
   }
   return { booksCents: books, differenceCents: s.balanceCents - books, how };
 }

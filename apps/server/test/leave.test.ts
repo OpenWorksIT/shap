@@ -140,13 +140,14 @@ describe('leave in Shap', () => {
     await me.post('/api/leave', { employeeId: stays, kind: 'unpaid', fromDate: '2026-10-05', toDate: '2026-10-09', days: 5 });
     const { lines } = await me.get<{ lines: { employeeId: string; unpaidLeaveCents: string; grossCents: number; leavePaidOutDays: string; leavePaidOutCents: string; extraCents: number }[] }>(`/api/pay-runs/${run.id}`);
     const s = lines.find((x) => x.employeeId === stays)!;
-    expect(Number(s.unpaidLeaveCents)).toBe(Math.round(5 * dailyRateCents(2_000_000, 5)));
+    // A day's pay to the cent, as the year end's table has it.
+    expect(Number(s.unpaidLeaveCents)).toBe(5 * Math.round(dailyRateCents(2_000_000, 5)));
     expect(Number(s.grossCents)).toBe(2_000_000 - Number(s.unpaidLeaveCents));
     // Going leaves on 31 October: the annual leave owed then is paid out (nothing taken).
     const g = lines.find((x) => x.employeeId === going)!;
     const owed = leaveBalances(terms(), [], [], '2026-10-31').annual.owedDays;
     expect(Number(g.leavePaidOutDays)).toBeCloseTo(owed, 2);
-    expect(Number(g.leavePaidOutCents)).toBe(Math.round(Number(g.leavePaidOutDays) * dailyRateCents(1_300_000, 5)));
+    expect(Number(g.leavePaidOutCents)).toBe(Math.round(Number(g.leavePaidOutDays) * Math.round(dailyRateCents(1_300_000, 5))));
     expect(Number(g.grossCents)).toBe(1_300_000 + Number(g.leavePaidOutCents));
     // The owner can give the days instead.
     await me.post(`/api/pay-runs/${run.id}/lines/${going}`, { salaryCents: 1_300_000, leavePaidOutDays: 10 }, 'PUT');

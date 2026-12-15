@@ -1650,8 +1650,60 @@ own database, with made-up books through the API. None said it was ready.
   copy, the leave checks against 2630, and `monthly_salary_cents` and `leave_opening_given` before
   it takes 057 to 063.
 
-Tests: `review-1.34/*` (share, leave, ifrs, words), `sorted`, `usage`, `leave`, `easyfile` and
-`sars-statements`, each failing without its fix.
+The second round (`c94bf32`, and Shap Pocket's port `41de945`): security ready (the penetration
+test: 0 to fix, 56 OK); IFRS (3 must fix), SARS (1), accounting (1) and words (1) not. Still to fix,
+and fixed:
+
+- IFRS and accounting: the books audit and the 28.6 check told the owner to book a year end Shap's
+  leave records don't reach (everyone on payroll before 1.34, for the years before it), and booking
+  replaced the accountant's provision with nothing: such a year end is the accountant's figure, the
+  check says so instead of comparing, the audit leaves it (an ok line) and booking is refused
+  (`LeaveOwed.uncovered`); the directors' share was still nothing when the records didn't reach the
+  year before (round 1's fix needed them to): taken as their share at the year end being booked,
+  and the booking says so (`directorsAssumed`); the check passed a short figure while Leave asked for
+  someone's opening: it names them (`openings`); the revenue note took each row's absolute value, so
+  Sorted's shortfalls showed as revenue and the rows didn't add up: signed against the line's side
+  (23.30(b)). Nits: a voided usage invoice counted as invoiced; 23A.14 to 23A.20 for principal or
+  agent; the usage item cites the third edition's 23.67 for years from 1 January 2027; the 11.21
+  check can't see the link's opening balance (said in the register).
+- SARS: a certificate was left out by today's medical aid members, so someone who left the medical
+  aid in the year went into the file with the credit off their PAYE and no 4116: each pay line keeps
+  the credit it took (`medical_credit_cents`, 063; lines from before worked out again from the line),
+  and a certificate whose period had any is left out, with the credit (4116) on the EMP501 screen and
+  in its CSV for the owner to capture; the income tax statement check kept a later year's tax charge:
+  taken off with its provisional tax; reason 08 without 4116 is refused (it never reached the file);
+  Ø, Æ, Ð, Þ and ß written plainly in initials; Sorted's VAT checked against the rate it states too;
+  the audit's zero-VAT warning to its own day, naming the invoices.
+- Accounting: the month's full salary only went up, so a figure typed wrongly and put right stayed:
+  worked out afresh from the salary on file and the line; drafts open across 063 took a part month's
+  pay: the salary on file (063 isn't released, so it was corrected in place); a re-link missed what
+  Sorted added on the last day after the last link last asked, and the owed-before check could never
+  clear: the difference comes in as the new link's opening, said, and the new link starts on the day
+  after exactly; a payment Sorted moved from an open day into a closed month was taken out by the
+  next run of days: kept, and the change isn't reported again as one further back; the forecast left
+  out what's left of the opening balance; one day's pay to the cent in pay runs and the year end;
+  unpaid days to the hundredth on the pay line.
+- Security: staff who make invoices got the contact person for SARS with the settings: only with
+  `payroll.view`; a linked Sorted's free text (discipline, kind of account, way of paying) was
+  stored: only Sorted's own words; a day not on the calendar got past the answer's checks: refused;
+  the columns fixture lists which way each column was decided, checked against `leaveOut`; Shap
+  Pocket has its own column guard against the same file (the share is made there).
+- Words: saving an employee for anything else answered Leave's opening question (round 1's must-fix
+  undone, as 1.34 sends every owner into each drawer for the e@syFile details): only a tick, or a
+  change to the opening figures, answers it, and a new start day asks again; the CHANGELOG's closed
+  usage month, reason 08 and "never anything about a patient"; the usage caution's VAT for a business
+  not registered; a Pocket copy told the practice to give openings it can't change; From Sorted's
+  check note in the linked view; the VAT number message; "to write off in Sorted"; the e@syFile
+  paragraph and its button when every certificate is left out; the opening banner's day and "and";
+  plurals, labels, doc comments; the website draft (Pocket has leave, the file and the statements;
+  the left-out certificates; the privacy page's share list and a linked Sorted).
+- Noted, not changed: the owed-before check stays a problem until Sorted and the books agree (a
+  change further back than Shap asks isn't absorbed); usage counts in a supplier's file aren't capped
+  (a huge one only shows a large figure); matching exact headings first can take a VAT-inclusive
+  "Total" for the amount (shown only: the counts decide).
+
+Tests: `review-1.34/*` (share, leave, ifrs, words, round2-leave, round2-security), `sorted`, `usage`,
+`leave`, `easyfile`, `sars-statements` and `payroll`, each failing without its fix.
 
 ### Code scanning (CodeQL), first run
 

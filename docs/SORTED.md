@@ -15,8 +15,11 @@ membership number, contact details or diagnosis.
    `packages/shared/src/sorted.ts`), pastes the link in and chooses the day the books come in from
    (not in a closed month: usually the first day of a month; no more than two years back, as each
    month is a request to Sorted while the owner waits). Linking again after an unlink carries on from
-   the day after the last record that came in, never over it: Sorted names its records afresh for
-   each link, so they'd come in twice.
+   the day after the last record that came in, exactly: never over it (Sorted names its records
+   afresh for each link, so they'd come in twice), and never later (days would be left out). What
+   Sorted says was owed at the start of that day, beyond what the last link brought in (something
+   Sorted added on the last day after the last link last asked, say), comes in as the new link's
+   opening, against suspense, and From Sorted says so.
 3. Shap uses the link once (`POST /api/link/shap/redeem` on Sorted), sending this business's name
    and this Shap's address, and gets a credential, kept sealed (`lib/crypto.ts`). The books come in
    at once, and from then on every `SORTED_EVERY_HOURS` hours by themselves (the half-hourly timer,
@@ -45,7 +48,10 @@ undone). Each record is kept as it came (`sorted_entries`, migration 058), and t
 
 Fees accounts are made only for Sorted's own disciplines (`SORTED_DISCIPLINES`), named as a person
 would write them ("Psychology fees (Sorted)"); anything else goes to "Fees (Sorted)", and From
-Sorted says so. An older Sorted that doesn't say why something was written off: a bad debt.
+Sorted says so. An older Sorted that doesn't say why something was written off: a bad debt. Only
+Sorted's own words for a discipline, the kind of account (private, medical aid, company) and a way of
+paying are kept with a record: anything else Sorted sends there is free text, kept as nothing (a
+payment's way as "other", in suspense), and the problem it raises doesn't repeat it.
 
 The money accounts, one for each way Sorted records money coming in, each with a source of its
 own so a bank statement line can come from it: cash taken (1061, to bank), card machine takings
@@ -64,8 +70,10 @@ keeps its VAT: Shap doesn't claim the bad-debt relief (VAT Act s22) on Sorted's 
 can't tell what part was VAT that was paid over; whether to claim it, and how, is the business's and
 its accountant's (a journal). If Sorted charges VAT and this business isn't registered in Settings,
 or their VAT numbers differ, From Sorted says so. An invoice at a rate other than the one for its day
-(`vatRateOn`) is pointed out; one without VAT, for a business registered for it, is in no field of
-the VAT201, and From Sorted, the VAT201 screen and the books audit say so, for the accountant.
+(`vatRateOn`) is pointed out, and so is one whose VAT doesn't come to the rate it states (ten cents of
+rounding allowed); one without VAT, for a business registered for it, is in no field of the VAT201,
+and From Sorted, the VAT201 screen and the books audit (naming the first few, for the year to the
+audit's day) say so, for the accountant.
 
 ## Closed months
 
@@ -81,11 +89,15 @@ changed here: From Sorted says so, and reopening the month lets it through.
 - The patients' accounts in the books agree with what came in (the books audit).
 - What Sorted says was owed before the days it's asked for agrees with what came in before them:
   a change in Sorted further back than `SORTED_LOOK_BACK_DAYS` (a write-off undone months later) is
-  a problem on From Sorted.
+  a problem on From Sorted each time the books come in, until the two agree (not when a change was
+  kept as it came in a closed period that run: that's said already).
+- A record Sorted moves into a closed month from a day asked for in another run of days stays where
+  it was (said), and isn't taken out by the later run.
 - Only Sorted's figures beside a day are kept, and an answer with anything dated outside the days
-  asked for is refused.
+  asked for, or on a day not on the calendar, is refused.
 - The patients' accounts count in Home's debtor days, the cash forecast's money in (30 days after
-  each invoice), and the statements' check of invoices more than a year overdue.
+  each invoice; what's left of the link's opening balance now), and the statements' check of
+  invoices more than a year overdue (not the opening balance's, which comes in as one sum).
 - The VAT account's movement from Sorted is on the VAT201, so the audit's VAT check covers it.
 - An answer Sorted sends that doesn't read (its amounts, its dates, its size) is refused whole,
   and the next try starts again from the same day.

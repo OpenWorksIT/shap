@@ -5,9 +5,12 @@ select ensure_account('leave_payable', 'Leave pay owed', 'liability', array['263
 
 -- A pay line keeps the month's full salary a day's pay is worked from (BCEA s35: leave paid out,
 -- unpaid leave, the year end's leave pay), apart from what the month paid, which is lowered for a
--- part month. Lines from before this keep what they had (their salary as paid).
+-- part month. Final lines from before this keep what they had (their salary as paid); a draft's
+-- takes the salary on file where that's more (a part month's draft open across the update).
 alter table pay_lines add column if not exists monthly_salary_cents bigint check (monthly_salary_cents >= 0);
-update pay_lines set monthly_salary_cents = salary_cents where monthly_salary_cents is null;
+update pay_lines l set monthly_salary_cents = case when r.status = 'draft' then greatest(l.salary_cents, e.salary_cents) else l.salary_cents end
+from pay_runs r, employees e
+where r.id = l.run_id and e.id = l.employee_id and l.monthly_salary_cents is null;
 
 -- Whether the owner has given what someone was owed when Shap's leave records for them started
 -- (057 started everyone already on payroll on the day it ran, with nothing owed): until then, Leave
@@ -15,3 +18,8 @@ update pay_lines set monthly_salary_cents = salary_cents where monthly_salary_ce
 alter table employees add column if not exists leave_opening_given boolean not null default false;
 update employees set leave_opening_given = true
 where leave_from is null or leave_from <= start_date or leave_opening_annual <> 0 or leave_opening_sick <> 0 or leave_opening_family <> 0;
+
+-- The medical scheme fees tax credit PAYE took off on each line (SARS's code 4116): the e@syFile file
+-- leaves out a certificate whose period had it, whatever the employee's medical aid is now. Lines
+-- from before this have none kept (null): it's worked out again from the line when needed.
+alter table pay_lines add column if not exists medical_credit_cents bigint check (medical_credit_cents >= 0);

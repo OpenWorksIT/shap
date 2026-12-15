@@ -15,9 +15,10 @@ entries newer than the version you're running before you update.
   business runs for its clients and pays a supplier for: the service sends each client's month once
   it's over, with that client's key, and Shap makes the client's invoice for it at once, at the
   prices set here (a fixed line for running it, if there is one, and each kind used), issued and
-  emailed or left as a draft. A month comes in once and doesn't change; one Shap can't issue as it
-  came (a kind with no price, a closed period) is left as a draft that says why, for someone to put
-  right. **Check a supplier's
+  emailed or left as a draft. A month comes in once and doesn't change. Its invoice is left as a
+  draft that says why when Shap can't issue it as it came (a kind with no price, or a client without
+  what a tax invoice needs); a month dated in a closed period waits uninvoiced, saying so, for
+  someone to put right. **Check a supplier's
   invoice** lines the supplier's breakdown up with what came in, client by client, and changes
   nothing. docs/USAGE.md.
 
@@ -29,8 +30,8 @@ entries newer than the version you're running before you update.
   their own for each way money came in (until the bank statement shows it arrive: Transfer from
   there), and what was written off; what was owed when the link started goes to suspense, to match
   to where these books kept those debts. Each day is checked against Sorted's own totals, here and in
-  the books audit. Anything dated in a closed month waits until it's reopened. Never anything about
-  a patient. docs/SORTED.md.
+  the books audit. Anything dated in a closed month waits until it's reopened. Never a patient's
+  name, ID or membership number, contact details or diagnosis. docs/SORTED.md.
 - **Leave, every kind of it.** Payroll → Leave: annual, sick and family responsibility leave in
   their BCEA cycles, maternity, parental, adoption and commissioning parental leave (the parents
   share four months and ten days since the Constitutional Court's Van Wyk order of 3 October 2025),
@@ -86,34 +87,49 @@ entries newer than the version you're running before you update.
   - Moving a used payment account onto an account on another line of the statements is refused
     (between two lines off cash, or from cash to a bank overdraft), as onto or off the cash line
     was: change the account's line instead, after checking with your accountant.
-- **What 1.34's five reviews found, put right** (CPDAUDIT.md section 7):
-  - The file shared with Shap Pocket leaves out employees' tax details and your details for SARS;
-    and staff who can't run payroll no longer get employees' tax or bank details with the list.
+- **What 1.34's five reviews found, put right** (two rounds; CPDAUDIT.md section 7):
+  - The file shared with Shap Pocket leaves out employees' tax details and your contact person for
+    SARS, as the share panel says, and every column a share carries is listed as going or left out,
+    so a new one can't slip in. Staff who can't run payroll no longer get employees' tax or bank
+    details with the list, and staff who don't see payroll don't get the contact person for SARS
+    with the settings.
   - From Sorted: a medical aid's shortfall the practice accepted comes off revenue (its own account,
-    "Medical aid shortfalls accepted"), and only a bad debt is in "Bad debts written off"; fees go
-    to the discipline's account only for the disciplines Shap knows; an answer with anything dated
-    outside the days asked for is refused; the VAT on an invoice is checked against the rate on its
-    day; what was owed when the link started is posted on its first day, and only once (linking the
-    same practice again carries on); a day's figures are checked against what Sorted says was owed
-    before it. Patients' accounts count in debtor days on Home and as money in on the forecast, and
-    a VAT vendor is warned of Sorted invoices without VAT (on From Sorted, the VAT201 and in the
-    books audit).
+    "Medical aid shortfalls accepted", shown as less in the revenue note), and only a bad debt is in
+    "Bad debts written off"; fees go to the discipline's account only for the disciplines Shap
+    knows, and only Sorted's own words for a discipline, an account or a way of paying are kept; an
+    answer with anything dated outside the days asked for, or on a day not on the calendar, is
+    refused; the VAT on an invoice is checked against the rate on its day and the rate it states;
+    what was owed when the link started is posted on its first day, and only once. Linking the same
+    practice again carries on from the day after what came in (that day exactly), and anything
+    Sorted added on the last day after the last link last asked comes in as the new link's opening,
+    said. A day's figures are checked against what Sorted says was owed before it, and a record
+    Sorted moves into a closed month stays where it was. Patients' accounts count in debtor days on
+    Home and as money in on the forecast (what's left of the opening balance too), and a VAT vendor
+    is warned of Sorted invoices without VAT (on From Sorted, the VAT201 and in the books audit,
+    which names them).
   - Usage billing: a supplier's file is matched on its headings exactly first and each column used
     once, with limits on its size; the same client twice is added up; a month sent again with a
-    kind at nought is the same month; a month that can't be issued (a closed period) is kept as a
-    draft that says why. The statements list usage up to the year end invoiced after it, with the
-    supplier's cost for the same months, for your accountant to accrue (IFRS for SMEs 23.14).
-  - Leave: the day's pay uses the month's full salary (a pay line typed lower for unpaid days
-    doesn't lower it); someone who has left is counted to their last day paid; balances are to the
-    cent; someone already on payroll without what they were owed given says so. The leave pay owed
-    is checked against the books (the books audit and the statements, IFRS for SMEs 28.6), and the
-    directors' share of it is worked from the year before's booking.
-  - The e@syFile file: initials are the letters A to Z only (accents dropped), an employee with no
-    tax number and an exempt income gives SARS's reason 08, a postal code abroad is cleaned, and
-    certificates with medical aid are left out (with a note saying so) until Shap has the medical
-    scheme fees tax credit's figures SARS asks for: type those in on e@syFile.
-  - Provisional tax paid for a later year isn't taken as paid for this one (the forecast and the
-    income tax statement check).
+    kind at nought is the same month; an invoice for a client without what a tax invoice needs is
+    kept as a draft that says why. The statements list usage up to the year end invoiced after it
+    (a voided invoice counts as not invoiced), with the supplier's cost for the same months, for
+    your accountant to accrue (IFRS for SMEs 23.14).
+  - Leave: a day's pay is the month's full salary on file, to the cent, whatever the month's pay
+    line says (a part month, or a figure typed wrongly and put right); someone who has left is
+    counted to their last day paid; balances are to the cent and days to the hundredth. Leave asks
+    what someone already on payroll was owed when their records started until you give it and
+    tick that it is (saving the employee for anything else doesn't answer it). The leave pay owed
+    is checked against the books (the books audit and the statements, IFRS for SMEs 28.6); a year
+    end Shap's leave records don't reach is your accountant's figure (not compared, not booked);
+    the check names anyone whose opening hasn't been given; and the directors' share of the change
+    is worked from the year before (taken as their share now, and said, where the records don't
+    reach back then).
+  - The e@syFile file: certificates whose PAYE had the medical scheme fees tax credit taken off in
+    the period (whatever the employee's medical aid is now) are left out, with a note giving the
+    credit Shap took off (4116, in the EMP501's CSV too), for you to capture on e@syFile with the
+    contributions SARS asks for, which Shap doesn't keep. Initials are A to Z only, and a postal
+    code abroad is cleaned.
+  - Provisional tax paid for a later year isn't taken as paid for this one, and the income tax
+    statement check leaves out a later year's tax charge (SARS hasn't assessed it).
   - The statements' bad debts and their check of invoices more than a year overdue (IFRS for SMEs
     11.21) count Sorted's patients' accounts.
   - SARS statements: the newest 60 are shown, each checked against the books; older ones are kept.
