@@ -12,6 +12,14 @@ update pay_lines l set monthly_salary_cents = case when r.status = 'draft' then 
 from pay_runs r, employees e
 where r.id = l.run_id and e.id = l.employee_id and l.monthly_salary_cents is null;
 
+-- The salary on file when the line was made: a draft's full month's salary is that, or the month's
+-- pay where that's more, so a raise put on file later (for a later month) doesn't change an earlier
+-- month's draft. Drafts open across the update take the salary on file now; final lines don't need it.
+alter table pay_lines add column if not exists file_salary_cents bigint check (file_salary_cents >= 0);
+update pay_lines l set file_salary_cents = e.salary_cents
+from pay_runs r, employees e
+where r.id = l.run_id and e.id = l.employee_id and r.status = 'draft' and l.file_salary_cents is null;
+
 -- Whether the owner has given what someone was owed when Shap's leave records for them started
 -- (057 started everyone already on payroll on the day it ran, with nothing owed): until then, Leave
 -- asks for it.

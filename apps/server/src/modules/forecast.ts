@@ -143,7 +143,10 @@ export async function cashForecast(db: Db, now = today(), opts: { people?: boole
       longOverdue.count++;
       longOverdue.cents += Number(rest!.t);
     } else add(now, 'Patients’ accounts from Sorted from before the link (what’s left of what was owed when it started)', Number(rest!.t), 'invoice');
-  }
+  } else if (Number(rest!.t) < 0)
+    // Less owed than the invoices here show (a payment Sorted took on a last link's day after it last
+    // asked, in this link's opening): it isn't coming in again.
+    add(now, 'Patients’ accounts from Sorted: paid before the link started, while their invoices here still show owing', Number(rest!.t), 'invoice');
 
   // Money out: supplier bills, on their due dates.
   if (on('bills'))

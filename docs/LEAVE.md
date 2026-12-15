@@ -41,7 +41,10 @@ figure. Shap doesn't book it, the statements' check says so rather than comparin
 audit leaves it alone. Where the records reach a year end but not the one before (the usual first
 booking), the directors' share of what Leave pay owed held before is taken as their share at the
 year end being booked, and the booking says so for the accountant to check. Where someone's
-opening hasn't been given, the statements' check names them rather than passing a short figure.
+opening hasn't been given, the statements' check names them rather than passing a short figure:
+anyone employed at the year end or counted in it, never someone who'd left before their records
+start (`leaveOwedAt` `openings`). In a Shap Pocket client's copy it says the owner gives it in Shap
+Pocket and shares the books again.
 
 **Someone no longer employed** with no leaving day given has their leave stop at the end of their
 last final pay run's month (or where their leave records start): give the leaving day to be exact.

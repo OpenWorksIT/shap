@@ -78,6 +78,8 @@ async function payOwed(db: Db, fy: { start: string; end: string; label: string }
     owed,
     booked: booked ? { owedCents: Number(booked.owedCents), journalId: booked.journalId, createdAt: booked.createdAt } : null,
     booksCents: Number(books!.t),
+    // A Shap Pocket client's copy: the owner gives what's missing on their phone.
+    pocketCopy: dbScope.getStore()?.client?.kind === 'pocket',
   };
 }
 

@@ -19,7 +19,12 @@ membership number, contact details or diagnosis.
    afresh for each link, so they'd come in twice), and never later (days would be left out). What
    Sorted says was owed at the start of that day, beyond what the last link brought in (something
    Sorted added on the last day after the last link last asked, say), comes in as the new link's
-   opening, against suspense, and From Sorted says so.
+   opening, against suspense, on its first run only, and From Sorted says so, as the difference to
+   find in Sorted and journal to what it was. Every run after compares what Sorted says was owed
+   before the first day with what's here, that opening included, so a later change on the last
+   link's days is reported, not taken in. When that day hasn't come yet (linking again the day the
+   last link stopped), Shap says to link again tomorrow; when it's in a closed month, to reopen it
+   first; when it's more than two years back, to tell OpenWorks.
 3. Shap uses the link once (`POST /api/link/shap/redeem` on Sorted), sending this business's name
    and this Shap's address, and gets a credential, kept sealed (`lib/crypto.ts`). The books come in
    at once, and from then on every `SORTED_EVERY_HOURS` hours by themselves (the half-hourly timer,

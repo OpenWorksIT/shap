@@ -540,6 +540,7 @@
     "leave_paid_out_given",
     "leave_paid_out_cents",
     "monthly_salary_cents",
+    "file_salary_cents",
     "medical_credit_cents"
    ],
    "leftOut": []

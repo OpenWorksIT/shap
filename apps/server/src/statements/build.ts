@@ -47,6 +47,7 @@ import {
   type StatementSection,
 } from '@shap/shared';
 import type { Db } from '../db/index.js';
+import { dbScope } from '../db/routing.js';
 import { assessedLossBefore, freshTotals, getSettings, sbcAnswer } from '../lib/books.js';
 import { leaveOwedAt, leavePayAddBack, namesOf } from '../lib/leave.js';
 import { defaultPolicies, directorsReport, governingFor, type StatementDetails, loadDetails } from './details.js';
@@ -959,12 +960,15 @@ export async function buildStatements(db: Db, fyEnd: string, detailsOverride?: S
         false,
         `Shap’s leave records for ${namesOf(owed.uncovered)} start after the year end, so they can’t say what was owed then: the annual leave pay owed at this year end is your accountant’s figure (Leave pay owed holds ${formatZar(leaveHeld)}). Shap doesn’t book a year end its records don’t reach.`,
       );
-    else if (owed.openings.length)
+    else if (owed.openings.length) {
+      // A Shap Pocket client's copy: the owner gives it on their phone, and shares the books again.
+      const pocket = dbScope.getStore()?.client?.kind === 'pocket';
       look(
         label,
         false,
-        `What ${namesOf(owed.openings)} ${owed.openings.length === 1 ? 'was' : 'were'} owed when Shap’s leave records for them started hasn’t been given (Payroll → Leave asks), so the ${formatZar(owed.cents)} the records show at the year end is short: give it under Employees, then book the year end again. Leave pay owed holds ${formatZar(leaveHeld)}.`,
+        `What ${namesOf(owed.openings)} ${owed.openings.length === 1 ? 'was' : 'were'} owed when ${pocket ? 'Shap Pocket’s' : 'Shap’s'} leave records for them started hasn’t been given, so the ${formatZar(owed.cents)} the records show at the year end is short: ${pocket ? 'the owner gives it in Shap Pocket (Employees), books the year end again and shares the books again' : 'give it under Employees, then book the year end again'}. Leave pay owed holds ${formatZar(leaveHeld)}.`,
       );
+    }
     else
     look(
       label,

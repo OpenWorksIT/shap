@@ -236,7 +236,7 @@ e@syFile, checks it there and submits the EMP501. Shap files nothing.
 | Income in whole rands (rounded down); 4102, 4141, 4142, 4149 with cents | `easyfileText` |
 | Certificate number: PAYE reference, transaction year, 08 (interim) or 02 (final), 14 digits; given once and kept (`tax_certificates`), never another's | `certificateNumber`; `GET /api/payroll/emp501/easyfile` |
 | IRP5 when PAYE was taken off; otherwise IT3(a) with reason 02 (under the tax threshold). Reason 08 (no tax because of the medical scheme fees tax credit) needs the income tax number (3100) and the credit (4116) beside it, which the file doesn't carry: such a certificate is left out (below), and `certificateProblems` refuses 08 on its own | `easyfileText` (4150), `certificateProblems` |
-| The medical scheme fees tax credit goes on a certificate with the contributions (4005, 4116, 4497), and Shap doesn't keep the contributions: a certificate whose period had the credit taken off PAYE on any of its pay lines (whatever the employee's medical aid is now) is left out of the file, and the EMP501 screen says to capture it in e@syFile, with the credit Shap took off in the period (4116), which the EMP501 CSV gives too. Each pay line keeps the credit it took (`pay_lines.medical_credit_cents`, no more than the tax); lines from before 1.34 have it worked out again from the line (the PAYE without the credit less the PAYE it had) (1.34's SARS reviews) | `easyfileFor` `MEDICAL_LEFT_OUT`, `emp501` `olderLinesCredit`, `payLine` `medicalCreditCents` |
+| The medical scheme fees tax credit goes on a certificate with the contributions (4005, 4116, 4497), and Shap doesn't keep the contributions: a certificate whose period had the credit taken off PAYE on any of its pay lines (whatever the employee's medical aid is now) is left out of the file, and the EMP501 screen says to capture it in e@syFile, with the credit Shap took off in the period (4116), which the EMP501 CSV gives too. Each pay line keeps the credit it took (`pay_lines.medical_credit_cents`, no more than the tax); lines from before 1.34 have it worked out again from the line, with the employee's age and medical aid on file now: none where the line's PAYE works out exactly without a credit, the PAYE without it less the PAYE it had where it works out exactly with today's; where it works out exactly neither way (their age band or medical aid changed since), Shap can't tell, and the certificate is left out with that said, to check from the payslips (1.34's SARS reviews) | `easyfileFor` `MEDICAL_LEFT_OUT` `MEDICAL_UNSURE`, `emp501` `olderLinesCredit`, `payLine` `medicalCreditCents` |
 | Initials (3050) A to Z only: an accented letter's mark is dropped (É is E), and letters that don't split into a letter and a mark are written plainly (Ø is O, Æ is A, Ð is D, Þ is T, ß is s); a postal code abroad letters and digits only | `initialsOf`, `easyfileText` |
 | A director's pay under 3601, like a salary (SARS from 2019) | `emp501` |
 | The SDL reference (L and the PAYE reference's last nine) when registered for SDL; the UIF reference (U and the last nine) when UIF was paid | `sdlRefFor`, `uifForEmp501` |
@@ -264,7 +264,11 @@ Each is set beside the books' figure for the same day and periods (`lib/sars-sta
 - Income tax: the income tax account on the day (Shap's year-end tax journals, less the provisional
   tax paid), without the years after the statement's last one: their provisional tax added back,
   and their tax charge (a journal crediting the income tax account against the income tax expense,
-  dated after the last year) taken off, since SARS hasn't assessed them.
+  dated on a later year end, as Shap's year-end tax journal is) taken off, since SARS hasn't assessed
+  them. An assessed year's under- or over-provision booked in a later year, on another day (a change
+  in estimate, [IFRS for SMEs 29.4](https://www.ifrs.org/content/dam/ifrs/supporting-implementation/smes/2026-modules/module-29.pdf)),
+  is on SARS's statement and stays in the books' figure. One booked in the same journal as a later
+  year's charge, on its year end, is taken off with it, so the check shows it as a difference.
 
 The newest 60 statements are shown, each checked against the books; older ones are kept and
 counted.

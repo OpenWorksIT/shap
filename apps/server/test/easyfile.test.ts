@@ -334,11 +334,16 @@ describe('the e@syFile file, from the payroll', () => {
     const text = res.rawPayload.toString('latin1');
     expect(text).not.toContain('"Mokoena"');
     expect(text).toContain('"Dlamini"');
-    // A line from before Shap kept the credit: worked out again from it (the PAYE without the
-    // credit, less what it had).
-    await env.sql`update pay_lines set medical_credit_cents = null, paye_cents = paye_cents - 25_400 where employee_id = ${id} and run_id in (${march})`;
-    expect(await leftOut()).toMatch(/\(4116\): R\s?254\.00\./);
-    await env.sql`update pay_lines set medical_credit_cents = 0, paye_cents = paye_cents + 25_400 where employee_id = ${id} and run_id in (${march})`;
+    // A line from before Shap kept the credit: worked out again from it where it works out exactly
+    // with their medical aid on file now (the PAYE without the credit, less what it had).
+    await env.sql`update employees set medical_members = 1 where id = ${id}`;
+    await env.sql`update pay_lines set medical_credit_cents = null, paye_cents = paye_cents - 37_600 where employee_id = ${id} and run_id in (${march})`;
+    expect(await leftOut()).toMatch(/\(4116\): R\s?376\.00\./);
+    // Where it works out exactly neither way (they've left the medical aid since): Shap can't tell,
+    // and says so (1.34's third SARS review).
+    await env.sql`update employees set medical_members = 0 where id = ${id}`;
+    expect(await leftOut()).toMatch(/their PAYE then doesn’t work out again exactly from what’s on file now .* Check it from their payslips/);
+    await env.sql`update pay_lines set medical_credit_cents = 0, paye_cents = paye_cents + 37_600 where employee_id = ${id} and run_id in (${march})`;
     expect(await leftOut()).toBeNull();
   });
 

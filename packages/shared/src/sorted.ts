@@ -107,11 +107,11 @@ export interface SortedHealth {
   check: { fails: number; warns: number };
 }
 
-/** What the owner is told before pasting a link in: each a point on the screen. */
 /** That the figures are the practice's to check: before linking, and beside them once they come in. */
 export const SORTED_CHECK_NOTE =
   'Shap reads what Sorted sends as it comes, and checks only that each day comes to Sorted’s own totals. The figures are the practice’s, kept in Sorted: check them, and the VAT201 they go into, with your accountant before you rely on them or file anything. Shap is free software from OpenWorks IT, who aren’t accountants, tax practitioners or auditors, and none of this is advice.';
 
+/** What the owner is told before pasting a link in: each a point on the screen. */
 export const SORTED_WHAT_HAPPENS: readonly string[] = [
   'Shap uses the link once, and sends Sorted this business’s name and this Shap’s address, so the practice manager can see who linked. Nothing else goes from here.',
   'From then on Shap asks that Sorted for each day’s invoices, credit notes, payments and write-offs: numbers, dates, amounts, VAT, the kind of account and the discipline. Never a patient’s name, ID or membership number, contact details or diagnosis.',

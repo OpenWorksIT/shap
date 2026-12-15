@@ -55,11 +55,13 @@ export async function vat201(db: Db, start: string, end: string) {
     from documents d where d.kind = 'invoice' and d.status = 'issued' and d.written_off_vat_relief and d.vat_rate_bp > 0
       and d.written_off_on between ${start}::date and ${end}::date`;
   // A linked practice's Sorted (modules/sorted.ts): its tax invoices and credit notes are
-  // standard-rated supplies, as the books post them (058_sorted.sql); held ones aren't in yet.
+  // standard-rated supplies, as the books post them (058_sorted.sql); held ones aren't in yet. One
+  // with VAT at a stated rate of nothing is in too, as Sorted sent it (the link warns of it), as the
+  // books have its VAT.
   const [srt] = await db<{ incl: number; vat: number }[]>`
     select coalesce(sum(case kind when 'credit_note' then -total_cents else total_cents end), 0)::bigint as incl,
            coalesce(sum(case kind when 'credit_note' then -vat_cents else vat_cents end), 0)::bigint as vat
-    from sorted_entries where kind in ('invoice', 'credit_note') and not held and vat_rate_bp > 0 and date between ${start}::date and ${end}::date`;
+    from sorted_entries where kind in ('invoice', 'credit_note') and not held and (vat_rate_bp > 0 or vat_cents <> 0) and date between ${start}::date and ${end}::date`;
   const f = {
     field1: Number(out!.std) + Number(srt!.incl),
     field1A: Number(sold!.incl),

@@ -105,8 +105,8 @@ async function recomputeRun(tx: Tx, runId: string) {
   const [run] = await tx<{ payDate: string; period: string }[]>`select pay_date::text, period from pay_runs where id = ${runId}`;
   const settings = await getSettings(tx);
   const yearStart = `${Number(taxYearEnd(run!.payDate).slice(0, 4)) - 1}-03-01`;
-  const lines = await tx<{ id: string; salaryCents: number; monthlySalaryCents: string | null; overtimeCents: number; commissionCents: number; extraCents: number; employeeId: string; leavePaidOutGiven: string | null }[]>`
-    select id, salary_cents, monthly_salary_cents, overtime_cents, commission_cents, extra_cents, employee_id, leave_paid_out_given from pay_lines where run_id = ${runId}`;
+  const lines = await tx<{ id: string; salaryCents: number; fileSalaryCents: string | null; overtimeCents: number; commissionCents: number; extraCents: number; employeeId: string; leavePaidOutGiven: string | null }[]>`
+    select id, salary_cents, file_salary_cents, overtime_cents, commission_cents, extra_cents, employee_id, leave_paid_out_given from pay_lines where run_id = ${runId}`;
   for (const l of lines) {
     const [e] = await tx<EmployeeRow[]>`select * from employees where id = ${l.employeeId}`;
     // Once-off pay already paid to this employee earlier in the tax year (other runs, paid before
@@ -115,9 +115,11 @@ async function recomputeRun(tx: Tx, runId: string) {
       select coalesce(sum(x.extra_cents + x.leave_paid_out_cents), 0)::bigint as t from pay_lines x join pay_runs r on r.id = x.run_id
       where x.employee_id = ${l.employeeId} and r.id <> ${runId} and r.pay_date >= ${yearStart}::date and r.pay_date < ${run!.payDate}::date`;
     const [leave] = await loadLeave(tx, l.employeeId);
-    // A draft's full month's salary: the salary on file, or the month's pay where that's more (a
-    // raise typed on the line), worked out afresh each time (a draft from before 063 too).
-    const monthly = Math.max(Number(e!.salaryCents), Number(l.salaryCents));
+    // A draft's full month's salary: the salary on file when the line was made, or the month's pay
+    // where that's more (a raise typed on the line), worked out afresh each time, so a figure typed
+    // wrongly and put right doesn't stay, and a raise put on file later for a later month doesn't
+    // reach this one.
+    const monthly = Math.max(Number(l.fileSalaryCents ?? e!.salaryCents), Number(l.salaryCents));
     const lv = leaveOnLine(
       leave!,
       { salaryCents: Number(l.salaryCents), monthlySalaryCents: monthly, leavePaidOutGiven: l.leavePaidOutGiven == null ? null : Number(l.leavePaidOutGiven) },
@@ -252,27 +254,39 @@ export function uifForEmp501(payeRef: string, uifRef: string): string {
 }
 
 /**
- * The medical scheme fees tax credit on final pay lines from before Shap kept it (063): the PAYE the
- * line would have had without the credit, less what it had, worked out again from the line.
+ * The medical scheme fees tax credit on final pay lines from before Shap kept it (063), worked out
+ * again from the line with the employee's age and medical aid on file now: none where the line's
+ * PAYE works out exactly without one, the difference where it works out exactly with today's.
+ * Where it works out exactly neither way (their age band or medical aid has changed since), Shap
+ * can't tell, and says so (`unsure`): the certificate is left out of the e@syFile file.
  */
-async function olderLinesCredit(db: Db, from: string, to: string): Promise<Map<string, number>> {
-  const lines = await db<{ runId: string; employeeId: string; payDate: string; salary: string; overtime: string; commission: string; extra: string; paye: string; ageBand: AgeBand }[]>`
+async function olderLinesCredit(db: Db, from: string, to: string): Promise<{ credit: Map<string, number>; unsure: Set<string> }> {
+  const lines = await db<{ runId: string; employeeId: string; payDate: string; salary: string; overtime: string; commission: string; extra: string; paye: string; ageBand: AgeBand; medicalMembers: number }[]>`
     select r.id as run_id, l.employee_id, r.pay_date::text as pay_date, (l.salary_cents - l.unpaid_leave_cents)::text as salary, l.overtime_cents::text as overtime, l.commission_cents::text as commission,
-      (l.extra_cents + l.leave_paid_out_cents)::text as extra, l.paye_cents::text as paye, e.age_band
+      (l.extra_cents + l.leave_paid_out_cents)::text as extra, l.paye_cents::text as paye, e.age_band, e.medical_members
     from pay_lines l join pay_runs r on r.id = l.run_id join employees e on e.id = l.employee_id
     where r.status = 'final' and r.pay_date between ${from}::date and ${to}::date and l.medical_credit_cents is null`;
   const out = new Map<string, number>();
+  const unsure = new Set<string>();
   for (const l of lines) {
     const yearStart = `${Number(taxYearEnd(l.payDate).slice(0, 4)) - 1}-03-01`;
     const [b] = await db<{ t: string }[]>`
       select coalesce(sum(x.extra_cents + x.leave_paid_out_cents), 0)::bigint as t from pay_lines x join pay_runs r on r.id = x.run_id
       where x.employee_id = ${l.employeeId} and r.status = 'final' and r.id <> ${l.runId} and r.pay_date >= ${yearStart}::date and r.pay_date < ${l.payDate}::date`;
-    const without = payLine({ salaryCents: Number(l.salary), overtimeCents: Number(l.overtime), commissionCents: Number(l.commission), extraCents: Number(l.extra), extraBeforeCents: Number(b!.t), payDate: l.payDate, age: l.ageBand, medicalMembers: 0 });
-    const credit = Math.max(0, without.payeCents - Number(l.paye));
-    if (credit) out.set(l.employeeId, (out.get(l.employeeId) ?? 0) + credit);
+    const pay = { salaryCents: Number(l.salary), overtimeCents: Number(l.overtime), commissionCents: Number(l.commission), extraCents: Number(l.extra), extraBeforeCents: Number(b!.t), payDate: l.payDate, age: l.ageBand };
+    const without = payLine({ ...pay, medicalMembers: 0 });
+    const paye = Number(l.paye);
+    if (without.payeCents === paye) continue;
+    const withNow = payLine({ ...pay, medicalMembers: Number(l.medicalMembers) });
+    if (Number(l.medicalMembers) > 0 && withNow.payeCents === paye) out.set(l.employeeId, (out.get(l.employeeId) ?? 0) + (without.payeCents - paye));
+    else unsure.add(l.employeeId);
   }
-  return out;
+  return { credit: out, unsure };
 }
+
+/** Why a certificate isn't in the e@syFile file, where the credit on older lines can't be worked out again. */
+export const MEDICAL_UNSURE =
+  'Left out of the file: some of their pay lines are from before Shap kept the medical scheme fees tax credit, and their PAYE then doesn’t work out again exactly from what’s on file now (their age or medical aid has changed since, say), so Shap can’t tell what credit it took off. Check it from their payslips, and capture their certificate in e@syFile (with the credit and their medical scheme contributions, codes 4005, 4116 and 4497, if there was one) after importing the rest.';
 
 export async function emp501(db: Db, taxYear: number, kind: 'interim' | 'annual') {
   const from = `${taxYear - 1}-03-01`;
@@ -317,8 +331,10 @@ export async function emp501(db: Db, taxYear: number, kind: 'interim' | 'annual'
     ].filter(Boolean) as string[];
     // An IRP5 when tax was taken off; an IT3(a) when none was.
     // The medical scheme fees tax credit PAYE took off in the period (SARS's 4116).
-    const medicalCreditCents = n(Number(p.credit)) + (older.get(p.id) ?? 0);
-    return { id: p.id, name: p.name, idNumber: p.idNumber, taxNumber: p.taxNumber, certificate: n(p.paye) > 0 ? ('IRP5' as const) : ('IT3(a)' as const), periodFrom: p.startDate > from ? p.startDate : from, periodTo: p.endDate && p.endDate < to ? p.endDate : to, endDate: p.endDate, runs: n(p.runs), codes, problems, medicalCreditCents };
+    const medicalCreditCents = n(Number(p.credit)) + (older.credit.get(p.id) ?? 0);
+    // Lines from before Shap kept the credit whose PAYE doesn't work out again exactly: what's above is only part of it.
+    const medicalUnsure = older.unsure.has(p.id);
+    return { id: p.id, name: p.name, idNumber: p.idNumber, taxNumber: p.taxNumber, certificate: n(p.paye) > 0 ? ('IRP5' as const) : ('IT3(a)' as const), periodFrom: p.startDate > from ? p.startDate : from, periodTo: p.endDate && p.endDate < to ? p.endDate : to, endDate: p.endDate, runs: n(p.runs), codes, problems, medicalCreditCents, medicalUnsure };
   });
   const declared = months.reduce((t, m) => ({ paye: t.paye + n(m.payeCents), uif: t.uif + n(m.uifCents), sdl: t.sdl + n(m.sdlCents), paid: t.paid + n(m.paidCents) }), { paye: 0, uif: 0, sdl: 0, paid: 0 });
   const certified = employees.reduce((t, e) => ({ paye: t.paye + e.codes[4102], uif: t.uif + e.codes[4141], sdl: t.sdl + e.codes[4142] }), { paye: 0, uif: 0, sdl: 0 });
@@ -385,7 +401,7 @@ export async function easyfileFor(db: Db, taxYear: number, kind: 'interim' | 'an
     // PAYE in the period had the medical scheme fees tax credit taken off (on any of its pay lines,
     // whatever their medical aid is now): the certificate carries the credit with the contributions
     // (4005, 4116, 4497), and Shap doesn't keep the contributions.
-    const medical = e.medicalCreditCents > 0;
+    const medical = e.medicalCreditCents > 0 || e.medicalUnsure;
     const sa = isSaId(e.idNumber);
     const cert: Omit<EasyfileCertificate, 'number'> = {
       type: e.certificate,
@@ -425,7 +441,11 @@ export async function easyfileFor(db: Db, taxYear: number, kind: 'interim' | 'an
       month,
       cert,
       problems: certificateProblems({ ...cert, number: '' }).filter((p) => !FROM_THE_EMPLOYER.test(p)),
-      leftOut: medical ? `${MEDICAL_LEFT_OUT} The credit Shap took off their PAYE in the period (4116): ${formatZar(e.medicalCreditCents)}.` : null,
+      leftOut: e.medicalUnsure
+        ? `${MEDICAL_UNSURE}${e.medicalCreditCents > 0 ? ` What Shap can tell it took off (4116): ${formatZar(e.medicalCreditCents)}, and more it can’t.` : ''}`
+        : medical
+          ? `${MEDICAL_LEFT_OUT} The credit Shap took off their PAYE in the period (4116): ${formatZar(e.medicalCreditCents)}.`
+          : null,
     };
   });
   return { r, employer, employerProblems: employerProblems(employer), certificates };
@@ -520,7 +540,8 @@ export function registerPayrollRoutes(app: FastifyInstance, ctx: Ctx): void {
       const people = await tx<EmployeeRow[]>`
         select * from employees where active and start_date <= ${monthEnd}::date and (end_date is null or end_date >= ${monthStart}::date) order by name`;
       if (!people.length) throw badRequest('Add an employee first (and check their start date)');
-      for (const e of people) await tx`insert into pay_lines (run_id, employee_id, salary_cents, monthly_salary_cents) values (${run!.id}, ${e.id}, ${e.salaryCents}, ${e.salaryCents})`;
+      for (const e of people)
+        await tx`insert into pay_lines (run_id, employee_id, salary_cents, monthly_salary_cents, file_salary_cents) values (${run!.id}, ${e.id}, ${e.salaryCents}, ${e.salaryCents}, ${e.salaryCents})`;
       await recomputeRun(tx, run!.id);
       return run!.id;
     });
@@ -566,11 +587,10 @@ export function registerPayrollRoutes(app: FastifyInstance, ctx: Ctx): void {
     const input = parse(payLineInput, req.body);
     await draft(sql, id);
     await sql.begin(async (tx) => {
-      // The month's full salary is the salary on file, or the month's pay where that's more (a raise
-      // typed on the line): lowered for a part month, it's still the full salary a day's pay is worked
-      // from. Worked out afresh each time, so a figure typed wrongly and put right doesn't stay.
+      // The month's full salary is the salary on file when the line was made, or the month's pay
+      // where that's more (a raise typed on the line): lowered for a part month, it's still the full
+      // salary a day's pay is worked from (recomputeRun works it out).
       const r = await tx`update pay_lines set salary_cents = ${input.salaryCents}, overtime_cents = ${input.overtimeCents}, commission_cents = ${input.commissionCents}, extra_cents = ${input.extraCents}, note = ${input.note},
-        monthly_salary_cents = greatest((select e.salary_cents from employees e where e.id = ${employeeId}), ${input.salaryCents}),
         leave_paid_out_given = ${input.leavePaidOutDays} where run_id = ${id} and employee_id = ${employeeId}`;
       if (!r.count) throw notFound('Employee in this pay run');
       await recomputeRun(tx, id);

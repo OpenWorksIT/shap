@@ -1703,7 +1703,50 @@ and fixed:
   "Total" for the amount (shown only: the counts decide).
 
 Tests: `review-1.34/*` (share, leave, ifrs, words, round2-leave, round2-security), `sorted`, `usage`,
-`leave`, `easyfile`, `sars-statements` and `payroll`, each failing without its fix.
+`leave`, `easyfile`, `sars-statements` and `payroll`, each failing without its fix. After them
+(`06f4c44`), a draft's full month's salary was worked out on every recompute, not only when its
+line was saved.
+
+The third check (`06f4c44`, and Shap Pocket's `c63b8e5`), by two reviewers: security and words,
+and IFRS, SARS and accounting. No must-fix in any area (the penetration test: 0 to fix, 56 OK);
+should-fix, all fixed:
+
+- IFRS: the 28.6 check named people who left before their leave records started (057 started
+  everyone, former employees too), calling an upgraded company's first year end short: it names only
+  someone employed at the year end or counted in it, never someone who'd left before their records
+  start (`leaveOwedAt` `openings`).
+- SARS: older pay lines' medical credit was worked out with today's age band, so a band changed
+  since could make it nothing and put the certificate in the file without its 4116: worked out
+  only where the line's PAYE works out exactly, without a credit or with today's medical aid;
+  otherwise the certificate is left out, saying to check it from the payslips (`MEDICAL_UNSURE`).
+  The income tax statement check took off an assessed year's under-provision booked the next year
+  (a change in estimate, IFRS for SMEs 29.4): only a charge dated on a later year end is taken off,
+  read from the journals themselves (the ledger view made the list four seconds for 60 statements,
+  the security reviewer's should-fix); `docs/SARS.md` says a journal mixing the two still shows
+  a difference.
+- Accounting: a re-link's later runs skipped what was owed before its first day, so a change Sorted
+  made on the last link's days came in as a new opening, or not at all: the opening is worked out
+  only on the link's first run, and every run after compares what Sorted says was owed with
+  everything before the first day, the opening included. A raise put on file while an earlier
+  month's draft was open raised that month's day's pay: each line keeps the salary on file when it
+  was made (`file_salary_cents`, in 063, unreleased), and the full month's salary is that or the
+  line's pay where that's more. Nits fixed: VAT sent by Sorted at a stated rate of nothing was left
+  off the VAT201 though the books had it (field 4 short, the audit failing); a negative remainder of
+  the openings (a payment taken late) was dropped from the forecast.
+- Words: a re-link's opening note told the owner to journal a late difference to opening balances:
+  it says what the difference is, to find in Sorted and journal to what it was; the warning says
+  what the last link's records come to. A Pocket client's copy still said "give it under Employees"
+  in the 28.6 check and on Leave's year end: it says the owner gives it in Shap Pocket and shares
+  again. Linking again the same day named a day it then refused: it says to link again tomorrow, or
+  to reopen a closed month first, or (more than two years back) to tell OpenWorks; the field says
+  which day. Nits: the booking toast ("for your accountant to check"), the CHANGELOG's full month's
+  salary, `SORTED_CHECK_NOTE`'s doc comment, Shap Pocket's CHANGELOG ("the credit Shap took off").
+- Noted, not changed: a new employee's opening box starts ticked (a later start day for their
+  records unticks it); the website's version and dates are set at release.
+
+Tests: `review-1.34/round3`, `sorted` (the re-link runs, the same-day and closed-month refusals, VAT
+at a stated rate of nothing, the forecast), `easyfile` (older lines), `sars-statements`, and
+Shap Pocket's `review-shap-1.34-round3`.
 
 ### Code scanning (CodeQL), first run
 

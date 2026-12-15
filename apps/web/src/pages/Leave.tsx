@@ -43,6 +43,7 @@ interface PayOwed {
   owed: { on: string; cents: number; people: { employeeId: string; name: string; days: number; dayCents: number; cents: number; left: boolean }[]; uncovered: string[]; openings: string[] };
   booked: { owedCents: number; createdAt: string } | null;
   booksCents: number;
+  pocketCopy?: boolean;
 }
 
 /** "A, B and C". */
@@ -375,7 +376,7 @@ function LeavePayOwed() {
       const r = await api<{ alsoBooked: string[]; directorsAssumed: boolean }>('/api/leave/pay-owed', { body: { fyEnd: data.fy.end } });
       toast(
         `${r.alsoBooked.length ? `Booked, and booked again for the year ends after it (${andList(r.alsoBooked.map((d) => formatDate(d)))})` : 'Booked: it’s in the books at the year end'}${
-          r.directorsAssumed ? '. The directors’ share of what Leave pay owed held before is taken as their share now (the leave records don’t reach back then): your accountant checks it' : ''
+          r.directorsAssumed ? '. The directors’ share of what Leave pay owed held before is taken as their share now (the leave records don’t reach back then), for your accountant to check' : ''
         }`,
       );
       await reload();
@@ -441,7 +442,8 @@ function LeavePayOwed() {
       )}
       {data.owed.uncovered.length === 0 && data.owed.openings.length > 0 && (
         <div className="banner signal small">
-          What {andList(data.owed.openings)} {data.owed.openings.length === 1 ? 'was' : 'were'} owed when Shap’s leave records for them started hasn’t been given, so this figure is short: give it under Employees first.
+          What {andList(data.owed.openings)} {data.owed.openings.length === 1 ? 'was' : 'were'} owed when {data.pocketCopy ? 'Shap Pocket’s' : 'Shap’s'} leave records for them started hasn’t been
+          given, so this figure is short: {data.pocketCopy ? 'the owner gives it in Shap Pocket and shares the books again' : 'give it under Employees first'}.
         </div>
       )}
       <p className="small">

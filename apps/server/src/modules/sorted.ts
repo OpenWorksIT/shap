@@ -332,38 +332,50 @@ export async function bringSorted(ctx: Pick<Ctx, 'secrets' | 'config'>, db: Sql,
       // What was owed at the start of the link's first day: once, against suspense, dated that day
       // (so a first day just after a closed month still comes in). Not when an earlier link already
       // brought these patients' accounts up to the day before: they're in the books already.
+      // Worked out once, on the link's first run; after that, what Sorted says was owed before the
+      // first day is checked against what's here, the opening included, like any earlier day.
+      let check = a !== link.startsOn;
       if (a === link.startsOn) {
         // Carrying on from an earlier link: only what Sorted says was owed beyond what that link
         // brought in (something added or changed in Sorted after it last asked, on its last day
         // say) comes in as this link's opening, and it's said.
         const [had] = await tx`select 1 from sorted_entries where link_id = ${link.id} and kind = 'opening'`;
+        check = Boolean(had) || Boolean(link.broughtThrough);
         const [prior] = continues
           ? await tx<{ t: string }[]>`
               select coalesce(sum(case when kind in ('invoice', 'opening') then total_cents else -total_cents end), 0)::bigint::text as t
               from sorted_entries where link_id <> ${link.id} and date < ${a}::date`
           : [{ t: '0' }];
         const opening = books.owedBeforeCents - Number(prior!.t);
-        if (!had && opening !== 0) {
+        if (!check && opening !== 0) {
           await tx`
             insert into sorted_entries (link_id, kind, key, date, total_cents, account_id, held)
             values (${link.id}, 'opening', 'opening', ${link.startsOn}, ${opening}, ${await accountOf(tx, 'suspense')}, ${closed(link.startsOn)})`;
           if (continues)
             problems.push({
               level: 'warn',
-              text: `Sorted says the patients owed ${rand(books.owedBeforeCents)} at the start of ${longDate(a)}, and the last link brought in ${rand(Number(prior!.t))}: the ${rand(Math.abs(opening))} between them (something added or changed in Sorted after the last link last asked) came in against suspense as this link’s opening, to match to what it was.`,
+              text: `Sorted says the patients owed ${rand(books.owedBeforeCents)} at the start of ${longDate(a)}, and the records the last link brought in come to ${rand(Number(prior!.t))} owed then: the ${rand(Math.abs(opening))} ${opening > 0 ? 'more' : 'less'} (something Sorted added or changed on the last link’s days after it last asked) came in against suspense as this link’s opening, to find in Sorted and journal to what it was.`,
             });
         }
-      } else if (!owedOff && !keptClosed) {
-        // What Sorted says was owed before these days against what came in before them: a change in
-        // Sorted further back than the days asked for again (a write-off undone months later, say).
+      }
+      if (check && !owedOff && !keptClosed) {
+        // What Sorted says was owed before these days against what came in before them (this link's
+        // opening included): a change in Sorted further back than the days asked for again (a
+        // write-off undone months later, or on an earlier link's days, say).
         const [had] = await tx<{ t: string }[]>`
           select coalesce(sum(case when kind in ('invoice', 'opening') then total_cents else -total_cents end), 0)::bigint::text as t
-          from sorted_entries where date < ${a}::date and not (kind = 'opening' and date = ${a}::date)`;
+          from sorted_entries where date < ${a}::date or (kind = 'opening' and link_id = ${link.id} and date = ${a}::date)`;
         if (Number(had!.t) !== books.owedBeforeCents) {
           owedOff = true;
+          const where =
+            a === link.startsOn
+              ? continues
+                ? 'on the last link’s days, before this link’s first day, which Shap doesn’t ask about again'
+                : 'before the link’s first day, after its opening came in'
+              : `more than ${SORTED_LOOK_BACK_DAYS} days back, where Shap doesn’t ask again`;
           problems.push({
             level: 'fail',
-            text: `Sorted says the patients owed ${rand(books.owedBeforeCents)} at the start of ${longDate(a)}, and what came in from it says ${rand(Number(had!.t))}: something changed in Sorted before then, more than ${SORTED_LOOK_BACK_DAYS} days back, where Shap doesn’t ask again, and these books don’t have it. Find the change in Sorted (a payment or write-off changed or undone, say) and tell OpenWorks through Feedback; Shap says so each time it brings the books in until the two agree.`,
+            text: `Sorted says the patients owed ${rand(books.owedBeforeCents)} at the start of ${longDate(a)}, and what came in from it says ${rand(Number(had!.t))}: something changed in Sorted ${where}, and these books don’t have it. Find the change in Sorted (a payment or write-off changed or undone, say) and tell OpenWorks through Feedback; Shap says so each time it brings the books in until the two agree.`,
           });
         }
       }
@@ -429,7 +441,10 @@ export async function bringSorted(ctx: Pick<Ctx, 'secrets' | 'config'>, db: Sql,
   if (opening && Number(sus!.t) !== 0)
     problems.push({
       level: 'warn',
-      text: `What the patients owed at the start of ${longDate(opening.date)} (${rand(Number(opening.cents))}) came in against suspense, as the link’s opening balance: once it’s matched to where these books kept those debts until now, a journal moves it there (or to opening balances), and this note goes once suspense is clear.`,
+      text: continues
+        ? // Carrying on from an earlier link: the opening is only what Sorted changed late on that link's days.
+          `${rand(Math.abs(Number(opening.cents)))} ${Number(opening.cents) > 0 ? 'more' : 'less'} owed at the start of ${longDate(opening.date)} than the last link brought in (something Sorted added or changed on its days after it last asked) came in against suspense as this link’s opening: find it in Sorted and journal it to what it was (fees, a payment or a write-off), and this note goes once suspense is clear.`
+        : `What the patients owed at the start of ${longDate(opening.date)} (${rand(Number(opening.cents))}) came in against suspense, as the link’s opening balance: once it’s matched to where these books kept those debts until now, a journal moves it there (or to opening balances), and this note goes once suspense is clear.`,
     });
   await saveProblems(db, link.id, problems, health, on);
   await audit(db, { userId: opts.userId ?? null, actor: opts.userId ? 'user' : 'system', action: 'sorted_brought', entity: 'sorted_link', entityId: link.id, details: { through: on, brought, held: waiting } });
@@ -533,19 +548,28 @@ export function registerSortedRoutes(app: FastifyInstance, ctx: Ctx): void {
     const user = userOrThrow(req);
     const { link, startsOn } = parse(z.object({ link: z.string().trim().min(10).max(400), startsOn: day }), req.body);
     if (await liveLink(real)) throw badRequest('A Sorted is already linked: unlink it first.');
-    if (startsOn > today()) throw badRequest('Choose a day that’s come already: the books come in from it.', { fields: { startsOn: 'Not in the future' } });
-    // No further back than two years: each month is a request to Sorted, made while the owner waits.
+    const lock = await applyMonthLock(real);
     const earliest = addDays(today(), -731);
-    if (startsOn < earliest) throw badRequest(`Choose a day from ${formatDate(earliest)} on: the books come in from Sorted a month at a time, and further back takes too long.`, { fields: { startsOn: `From ${formatDate(earliest)}` } });
     // An earlier link's records stay in the books: this one carries on from the day after them,
-    // never over them (Sorted names its records afresh for each link, so they'd come in twice).
+    // never over them (Sorted names its records afresh for each link, so they'd come in twice). On
+    // the day after them exactly: earlier would bring days in twice, later would leave days out.
     const [last] = await real<{ through: string | null }[]>`select max(e.date)::text as through from sorted_entries e`;
     const [prev] = await real<{ through: string | null }[]>`select max(brought_through)::text as through from sorted_links where unlinked_at is not null`;
     const upTo = [last?.through, prev?.through].filter(Boolean).sort().at(-1);
-    // On the day after them exactly: earlier would bring days in twice, later would leave days out.
-    if (upTo && startsOn !== addDays(upTo, 1))
-      throw badRequest(`These books already have Sorted’s records up to ${formatDate(upTo)}, from the last link: choose ${formatDate(addDays(upTo, 1))}, the day after, so nothing comes in twice and no day is left out.`, { fields: { startsOn: formatDate(addDays(upTo, 1)) } });
-    const lock = await applyMonthLock(real);
+    if (upTo) {
+      const next = addDays(upTo, 1);
+      const had = `These books already have Sorted’s records up to ${formatDate(upTo)}, from the last link, so this one starts on ${formatDate(next)}, the day after: nothing comes in twice and no day is left out`;
+      if (next > today())
+        throw badRequest(`${had}. That day hasn’t come yet: link again on ${formatDate(next)}. Nothing is lost: what Sorted adds today after the last link last asked comes in then, as the new link’s opening.`, { fields: { startsOn: `Link again on ${formatDate(next)}` } });
+      if (lock && next <= lock)
+        throw badRequest(`${had}. The books are closed up to ${formatDate(lock)}: reopen the months from ${formatDate(next)} first (Accounts → Locks), then link.`, { fields: { startsOn: `${formatDate(next)} is in a closed month` } });
+      if (next < earliest)
+        throw badRequest(`${had}. That’s more than two years back, further than Shap brings Sorted’s books in at once (a month at a time, while you wait): tell OpenWorks through Feedback.`, { fields: { startsOn: `${formatDate(next)} is more than two years back` } });
+      if (startsOn !== next) throw badRequest(`${had}: choose ${formatDate(next)}.`, { fields: { startsOn: `Choose ${formatDate(next)}` } });
+    }
+    if (startsOn > today()) throw badRequest('Choose a day that’s come already: the books come in from it.', { fields: { startsOn: 'Not in the future' } });
+    // No further back than two years: each month is a request to Sorted, made while the owner waits.
+    if (startsOn < earliest) throw badRequest(`Choose a day from ${formatDate(earliest)} on: the books come in from Sorted a month at a time, and further back takes too long.`, { fields: { startsOn: `From ${formatDate(earliest)}` } });
     if (lock && startsOn <= lock) throw badRequest(`The books are closed up to ${formatDate(lock)}: choose a day after that, or reopen the months first (Accounts → Locks).`, { fields: { startsOn: `After ${formatDate(lock)}` } });
     const read = readLink(link);
     if (!read) throw badRequest('That isn’t a link from Sorted. In Sorted, the practice manager makes one under Books → Books settings → Link to Shap: it starts with the practice’s Sorted address and ends with /link# and a code.');

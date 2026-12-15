@@ -203,12 +203,14 @@ describe('a PAYE statement (EMPSA) and an income tax one', () => {
     await owner.post('/api/sars-payments', { kind: 'irp6', period: later, date: addDays(S, -3), amountCents: 70_000, sourceId: bank });
     const again = (await owner.get('/api/sars-statements')).statements.find((s: { kind: string }) => s.kind === 'income_tax');
     expect(again.check).toMatchObject({ booksCents: 0, differenceCents: 500_000 });
-    // Tax for the later year journalled before the statement, not yet assessed (1.34's second SARS
-    // review): not on SARS's statement either.
+    // Tax journalled after the last year, on a day that isn't a year end: an assessed year's
+    // under-provision, booked when it's known (1.34's third review). It's on SARS's statement, so it
+    // stays in the books' figure. (A later year's own charge, dated on its year end, is taken off:
+    // review-1.34/round3.test.ts.)
     const r = await ref(env.sql);
-    const [j] = await env.sql<{ id: string }[]>`insert into journals (date, description, kind) values (${addDays(S, -1)}, 'Made-up income tax for the year', 'manual') returning id`;
-    await env.sql`insert into journal_lines (journal_id, account_id, debit_cents, credit_cents) values (${j!.id}, ${await r.acc('income_tax')}, 800_000, 0), (${j!.id}, ${await r.acc('income_tax_payable')}, 0, 800_000)`;
+    const [j] = await env.sql<{ id: string }[]>`insert into journals (date, description, kind) values (${addDays(S, -1)}, 'Made-up income tax under-provided', 'manual') returning id`;
+    await env.sql`insert into journal_lines (journal_id, account_id, debit_cents, credit_cents) values (${j!.id}, ${await r.acc('income_tax')}, 200_000, 0), (${j!.id}, ${await r.acc('income_tax_payable')}, 0, 200_000)`;
     const third = (await owner.get('/api/sars-statements')).statements.find((s: { kind: string }) => s.kind === 'income_tax');
-    expect(third.check).toMatchObject({ booksCents: 0, differenceCents: 500_000 });
+    expect(third.check).toMatchObject({ booksCents: 200_000, differenceCents: 300_000 });
   });
 });

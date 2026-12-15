@@ -80,15 +80,21 @@ export async function statementCheck(db: Db, s: SarsStatement): Promise<Statemen
   } else {
     // A year after the statement's last one isn't on it: SARS keeps its provisional tax on the
     // provisional tax statement until that year is assessed, and hasn't assessed its tax. So the
-    // provisional tax paid for it is added back, and its tax charge (a journal crediting the income
-    // tax account against the income tax expense, dated after the last year) taken off.
+    // provisional tax paid for it is added back, and its tax charge taken off: a journal crediting
+    // the income tax account against the income tax expense, dated on a later year end. One dated
+    // on another day (an assessed year's under-provision, booked when it's known: a change in
+    // estimate, IFRS for SMEs 29.4) is on SARS's statement, so it stays. Read from the journals
+    // themselves: the ledger view is slow to plan for each statement listed.
     const [r] = await db<{ c: string }[]>`
       select coalesce(sum(amount_cents), 0)::bigint as c from sars_payments
       where kind = 'irp6' and date <= ${s.statementDate}::date and period > ${s.lastPeriod.slice(0, 7)}`;
     const [later] = await db<{ c: string }[]>`
-      select coalesce(-sum(l.amount_cents), 0)::bigint as c from ledger l join accounts a on a.id = l.account_id
-      where a.system_key = 'income_tax_payable' and l.amount_cents < 0 and l.date > ${s.lastPeriod}::date and l.date <= ${s.statementDate}::date
-        and exists (select 1 from ledger x join accounts b on b.id = x.account_id where x.source = l.source and x.source_id = l.source_id and b.system_key = 'income_tax')`;
+      select coalesce(sum(jl.credit_cents), 0)::bigint as c
+      from journal_lines jl join journals j on j.id = jl.journal_id join accounts a on a.id = jl.account_id
+      cross join (select fy_end_month from settings where id) st
+      where a.system_key = 'income_tax_payable' and jl.credit_cents > 0 and j.date > ${s.lastPeriod}::date and j.date <= ${s.statementDate}::date
+        and extract(month from j.date) = st.fy_end_month and j.date = (date_trunc('month', j.date) + interval '1 month' - interval '1 day')::date
+        and exists (select 1 from journal_lines x join accounts b on b.id = x.account_id where x.journal_id = j.id and b.system_key = 'income_tax')`;
     books = (await owedOn(db, ['income_tax_payable'], s.statementDate)) + Number(r!.c) - Number(later!.c);
     how = 'The income tax account on that day (Shap’s year-end tax journals, less the provisional tax paid), without the years after the statement’s last one (their tax charge and provisional tax)';
   }

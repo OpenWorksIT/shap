@@ -117,7 +117,10 @@ export interface LeaveOwed {
   directorsCents: number;
   /** Employed on the day, with Shap's leave records for them starting after it: the records can't say what was owed then. */
   uncovered: string[];
-  /** Counted, with what they were owed when their records started still not given (Leave asks): the figure is short. */
+  /**
+   * Employed on the day or counted in it, with what they were owed when their records started still
+   * not given: the figure is short. Never someone who'd left before their records start.
+   */
   openings: string[];
 }
 
@@ -138,9 +141,11 @@ export async function leaveOwedAt(db: Db, on: string): Promise<LeaveOwed> {
       if (!l.terms.endDate || l.terms.endDate >= on) uncovered.push(l.employee.name);
       continue;
     }
-    if (l.terms.openingDate && l.terms.openingDate > l.employee.startDate && !l.employee.leaveOpeningGiven) openings.push(l.employee.name);
+    const notGiven =
+      Boolean(l.terms.openingDate && l.terms.openingDate > l.employee.startDate && !l.employee.leaveOpeningGiven) && !(l.terms.endDate && l.terms.endDate < l.terms.openingDate!);
     const b = balancesOn(l, on);
     const days = Math.max(0, b.annual.owedDays);
+    if (notGiven && (!l.terms.endDate || l.terms.endDate >= on || days > 0)) openings.push(l.employee.name);
     if (days <= 0) continue;
     const salary = await salaryOn(db, l.employee.id, on, l.employee.salaryCents);
     const dayCents = Math.round(dailyRateCents(salary, l.terms.daysPerWeek));

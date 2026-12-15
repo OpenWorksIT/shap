@@ -389,6 +389,17 @@ describe('a practice’s Sorted, linked', () => {
     expect((await auditBooks(env.sql)).some((i) => i.level === 'warn' && /1 of Sorted’s invoices in the year to .* \(R\s?100\.00: INV-000108\) carry no VAT/.test(i.text))).toBe(true);
     books.invoices.splice(-2);
     await bringSorted(env.ctx, env.sql);
+    // VAT at a stated rate of nothing: warned, and on the VAT201 as the books have it, so field 4 is
+    // what the VAT account holds (1.34's third accounting review).
+    const before = await vat201(env.sql, start, today());
+    books.invoices.push({ number: 'INV-000109', date: d(36), account: 'private', discipline: 'psychology', exclVatCents: 10_000, vatCents: 1_500, vatRateBp: 0, totalCents: 11_500 });
+    const zero = await bringSorted(env.ctx, env.sql);
+    expect(zero!.problems).toContainEqual(expect.objectContaining({ level: 'warn', text: expect.stringMatching(/The VAT on invoice INV-000109 from Sorted doesn’t come to the rate it states/) }));
+    const after = await vat201(env.sql, start, today());
+    expect(after.field4 - before.field4).toBe(1_500);
+    expect(after.field1 - before.field1).toBe(11_500);
+    books.invoices.pop();
+    await bringSorted(env.ctx, env.sql);
   });
 
   it('counts what’s left of the link’s opening balance in the forecast’s money in', async () => {
@@ -416,12 +427,18 @@ describe('a practice’s Sorted, linked', () => {
     const before = await balance('sorted_debtors');
     const over = await owner.call({ method: 'POST', url: '/api/sorted/link', payload: { link: `${base}/link#${CODE}`, startsOn: start } });
     expect(over.statusCode).toBe(400);
-    expect(over.json().error).toMatch(/already have Sorted’s records up to .*: choose .*, the day after, so nothing comes in twice and no day is left out/);
+    // The last link brought the books in to today: the next one starts tomorrow, so it's said to wait.
+    expect(over.json().error).toMatch(/already have Sorted’s records up to .*, from the last link, so this one starts on .*, the day after: nothing comes in twice and no day is left out\. That day hasn’t come yet/);
     // Too far back to bring in while the owner waits.
     expect((await owner.call({ method: 'POST', url: '/api/sorted/link', payload: { link: `${base}/link#${CODE}`, startsOn: '1990-01-01' } })).statusCode).toBe(400);
-    // A later day would leave days out (1.34's second accounting review).
+    // A later day would leave days out (1.34's second accounting review), and an earlier one bring days in twice.
     await env.sql`update sorted_links set brought_through = ${d(36)}`;
-    expect((await owner.call({ method: 'POST', url: '/api/sorted/link', payload: { link: `${base}/link#${CODE}`, startsOn: d(38) } })).statusCode).toBe(400);
+    for (const wrong of [d(38)]) {
+      const r = await owner.call({ method: 'POST', url: '/api/sorted/link', payload: { link: `${base}/link#${CODE}`, startsOn: wrong } });
+      expect(r.statusCode).toBe(400);
+      expect(r.json().error).toMatch(new RegExp(`so this one starts on ${formatDate(d(37))}, the day after: nothing comes in twice and no day is left out: choose ${formatDate(d(37))}\\.$`));
+      expect(r.json().details.fields.startsOn).toBe(`Choose ${formatDate(d(37))}`);
+    }
     // A payment Sorted took on the last day brought in, after the last link last asked: carrying on
     // from the day after, only that difference comes in as this link's opening, and it's said.
     books.payments.push({ id: '7'.repeat(32), date: d(36), invoice: 'INV-000103', method: 'eft', amountCents: 10_000 });
@@ -431,8 +448,71 @@ describe('a practice’s Sorted, linked', () => {
     const openings = await env.sql<{ t: string }[]>`select total_cents::text as t from sorted_entries where kind = 'opening' order by came_at`;
     expect(openings.map((x) => Number(x.t))).toEqual([OPENING, -10_000]);
     const shown = await owner.get('/api/sorted');
-    expect(shown.link.problems).toContainEqual(expect.objectContaining({ level: 'warn', text: expect.stringMatching(/the last link brought in .*: the R\s?100\.00 between them .* came in against suspense as this link’s opening/) }));
-    expect(shown.link.problems.filter((x: { text: string }) => /something changed in Sorted before then/.test(x.text))).toEqual([]);
+    expect(shown.link.problems).toContainEqual(expect.objectContaining({ level: 'warn', text: expect.stringMatching(/the records the last link brought in come to .* owed then: the R\s?100\.00 less .* came in against suspense as this link’s opening, to find in Sorted and journal to what it was/) }));
+    // The note on suspense says what this opening is: the difference, to journal to what it was (1.34's third words review).
+    expect(shown.link.problems).toContainEqual(expect.objectContaining({ level: 'warn', text: expect.stringMatching(/^R\s?100\.00 less owed at the start of .* than the last link brought in .* find it in Sorted and journal it to what it was \(fees, a payment or a write-off\)/) }));
+    expect(shown.link.problems.filter((x: { text: string }) => /something changed in Sorted/.test(x.text))).toEqual([]);
+    books.payments.pop();
+    await owner.post('/api/sorted/unlink');
+    await expectCleanAudit(env.sql);
+  });
+
+  it('says when linking again must wait for tomorrow, or a closed month to be reopened, rather than naming a day it then refuses', async () => {
+    // The last link brought the books in to today: the next starts tomorrow (1.34's third words review).
+    const link = { link: `${base}/link#${CODE}`, startsOn: addDays(today(), 1) };
+    // (From another address: the link is limited to ten tries a minute, and the tests above used them.)
+    const remoteAddress = '127.0.0.9';
+    const wait = await owner.call({ method: 'POST', url: '/api/sorted/link', payload: link, remoteAddress });
+    expect(wait.statusCode).toBe(400);
+    expect(wait.json().error).toMatch(new RegExp(`That day hasn’t come yet: link again on ${formatDate(addDays(today(), 1))}\\. Nothing is lost`));
+    expect(wait.json().details.fields.startsOn).toBe(`Link again on ${formatDate(addDays(today(), 1))}`);
+    // The day after the last link's records, in a closed month: reopen it first.
+    const [{ was }] = await env.sql<[{ was: string }]>`select max(brought_through)::text as was from sorted_links`;
+    await env.sql`update sorted_links set brought_through = ${d(38)} where unlinked_at is not null`;
+    const [s] = await env.sql<{ lockDate: string | null }[]>`select lock_date::text from settings where id`;
+    await env.sql`update settings set lock_date = ${d(39)} where id`;
+    try {
+      const closed = await owner.call({ method: 'POST', url: '/api/sorted/link', payload: { ...link, startsOn: d(39) }, remoteAddress });
+      expect(closed.statusCode).toBe(400);
+      expect(closed.json().error).toMatch(/The books are closed up to .*: reopen the months from .* first \(Accounts → Locks\), then link\./);
+    } finally {
+      await env.sql`update settings set lock_date = ${s!.lockDate} where id`;
+      await env.sql`update sorted_links set brought_through = ${was} where unlinked_at is not null`;
+    }
+  });
+
+  it('checks what was owed before a re-link’s first day on every run after its first, and says when Sorted changed one of the last link’s days', async () => {
+    // Carrying on from the day after the last link's records, with Sorted as it was then.
+    await env.sql`update sorted_links set brought_through = ${d(38)} where unlinked_at is not null`;
+    books.payments.push({ id: '7'.repeat(32), date: d(36), invoice: 'INV-000103', method: 'eft', amountCents: 10_000 });
+    sorted.unlinked = false;
+    const r = await owner.call({ method: 'POST', url: '/api/sorted/link', payload: { link: `${base}/link#${CODE}`, startsOn: d(39) }, remoteAddress: '127.0.0.10' });
+    expect(r.json().practiceName).toBe('Greenacres Health (made up)');
+    const [live] = await env.sql<{ id: string }[]>`select id from sorted_links where unlinked_at is null`;
+    // Nothing late: no opening for this link.
+    expect(await env.sql`select 1 from sorted_entries where link_id = ${live!.id} and kind = 'opening'`).toHaveLength(0);
+    // Sorted undoes a write-off on one of the last link's days. The next run doesn't take it in as an
+    // opening: it says the two disagree (1.34's third accounting review).
+    const off = books.writeOffs.splice(0, 1);
+    try {
+      const again = await bringSorted(env.ctx, env.sql);
+      expect(again!.problems).toContainEqual(expect.objectContaining({ level: 'fail', text: expect.stringMatching(/something changed in Sorted on the last link’s days, before this link’s first day, which Shap doesn’t ask about again/) }));
+      expect(await env.sql`select 1 from sorted_entries where link_id = ${live!.id} and kind = 'opening'`).toHaveLength(0);
+    } finally {
+      books.writeOffs.unshift(...off);
+    }
+    const fine = await bringSorted(env.ctx, env.sql);
+    expect(fine!.problems.filter((p) => /something changed in Sorted/.test(p.text))).toEqual([]);
+    // With nothing else owed from before the links, the payment taken late (the last re-link's
+    // opening, less owed) comes off the forecast's money in rather than being dropped (1.34's third
+    // accounting review).
+    await env.sql`update sorted_entries set total_cents = 0 where kind = 'opening' and total_cents = ${OPENING}`;
+    try {
+      const f = await cashForecast(env.sql, today());
+      expect(f.items.filter((x: { label: string }) => /from Sorted/.test(x.label) && /before the link/.test(x.label)).map((x: { cents: number }) => x.cents)).toEqual([-10_000]);
+    } finally {
+      await env.sql`update sorted_entries set total_cents = ${OPENING} where kind = 'opening' and total_cents = 0`;
+    }
     books.payments.pop();
     await owner.post('/api/sorted/unlink');
     await expectCleanAudit(env.sql);
