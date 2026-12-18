@@ -3,7 +3,7 @@
 What changed in each version of Shap, newest first. Settings → Updates & backups shows the
 entries newer than the version you're running before you update.
 
-## Unreleased (on develop, before the CPD audit)
+## 1.34.0 (18 December 2026)
 
 - **Dependencies:** a new advisory for unzipper, which comes with the spreadsheet reader
   (GHSA-2756-j7rr-9464, a zip's files written outside their folder), is accepted until March
