@@ -18,7 +18,10 @@ afterAll(() => env.close());
 describe('Settings → Updates & backups', () => {
   it('shows the version, and says so when the server side isn’t set up', async () => {
     const s = await owner.get('/api/system');
-    expect(s).toMatchObject({ version: '1.33.0', gitSha: 'abc1234', managed: false, backups: [] });
+    // The version this checkout says it is (the root package.json), so a release doesn't break it.
+    const { version } = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { version: string };
+    expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(s).toMatchObject({ version, gitSha: 'abc1234', managed: false, backups: [] });
     const r = await owner.call({ method: 'POST', url: '/api/system/request', payload: { action: 'update' } });
     expect(r.statusCode).toBe(400);
   });
